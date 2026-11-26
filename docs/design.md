@@ -214,8 +214,9 @@ metadata service, the cluster's services, localhost.
 disable, remove, rotate the secret, send a test message), the messages and deliveries of an
 endpoint with their attempts, and replay; lists by `g:pag`. The owner comes from the call
 (`ownerOf` of `WebhookController`, required), never from the body, and a record of another owner
-answers 404. The application declares the controller with its own `@Controller()`, security and
-FQN, like `EntityController`; the routes of a class in Leyyo's FQN scope would skip the check of
+answers 404. The application declares the two controllers of `WebhookControllers({ ownerOf })`
+(`WebhookEndpointApi` and `WebhookDeliveryApi`, split so neither has more than ten routes) with
+its own `@Controller()`, security and FQNs, like `EntityController`; the routes of a class in Leyyo's FQN scope would skip the check of
 unsecured routes, which these must not. The shapes are in `@leyyo/webhook-types`; `send-test`
 emits with `endpointIds` of `webhooks.emit`, added for it. The screens are not leyyo's business.
 

@@ -41,20 +41,26 @@ front end installs.
 
 ## Setup
 
-The application declares the controller, with its own security and FQN, so the routes are its
-own and say who may call them:
+The application declares the two controllers, with its own security and FQNs, so the routes are
+its own and say who may call them:
 
 ```ts
 import { asl, AUTH_CLAIMS } from '@leyyo/core';
 import { Controller } from '@leyyo/server';
 import { Authenticate } from '@leyyo/security';
-import { WebhookController } from '@leyyo/webhook-http';
+import { WebhookControllers } from '@leyyo/webhook-http';
+
+const hooks = WebhookControllers({
+  ownerOf: () => asl.find(AUTH_CLAIMS)?.['org'] as string | undefined,
+});
 
 @Controller()
 @Authenticate()
-export class HooksController extends WebhookController({
-  ownerOf: () => asl.find(AUTH_CLAIMS)?.['org'] as string | undefined,
-}) {}
+export class HookEndpointsController extends hooks.endpoints {}
+
+@Controller()
+@Authenticate()
+export class HookDeliveriesController extends hooks.deliveries {}
 ```
 
 - `ownerOf` is required: every route acts for the owner it gives (a tenant, an app, a user), never
@@ -65,7 +71,9 @@ export class HooksController extends WebhookController({
 
 ## Routes
 
-Below the service's context path, at `/webhooks` (`WebhookApi`):
+Below the service's context path, at `/webhooks`: the endpoints in `WebhookEndpointApi`, the
+public keys, messages, deliveries and attempts in `WebhookDeliveryApi` (two contracts, so neither
+has more than ten routes):
 
 | Method   | Path                                   | Does                                                            |
 | -------- | -------------------------------------- | --------------------------------------------------------------- |
@@ -89,4 +97,5 @@ Below the service's context path, at `/webhooks` (`WebhookApi`):
 Lists answer `{ items, pagination }` and take `limit` (1 to 100) and `offset`, corrected rather
 than refused. Wrong input (a URL the rules refuse, an event type that is not valid) is 400.
 
-Another service calls the routes with `@Remote`, extending `WebhookApi`.
+Another service calls the routes with `@Remote`, extending `WebhookEndpointApi` and
+`WebhookDeliveryApi`.

@@ -17,7 +17,8 @@ import type {
   WebhookMessage,
 } from '@leyyo/webhook-types';
 import {
-  WebhookApi,
+  WebhookDeliveryApi,
+  WebhookEndpointApi,
   type CreateEndpointBody,
   type DeliveryPath,
   type EndpointDeliveriesQuery,
@@ -38,7 +39,7 @@ export type WebhookOwnerOf = (
   ctx: HandlerContext | undefined,
 ) => string | undefined | Promise<string | undefined>;
 
-/** Options of `WebhookController`. */
+/** Options of `WebhookControllers`. */
 export interface WebhookControllerOptions {
   /**
    * Required: the owner of the call (`WebhookOwnerOf`), found in its claims or its caller; never
@@ -50,9 +51,6 @@ export interface WebhookControllerOptions {
   /** The event type of the message `send-test` sends; `webhooks.test-sent` by default. */
   readonly testType?: string;
 }
-
-/** A class that serves `WebhookApi`. */
-export type WebhookControllerClass = typeof WebhookApi;
 
 /** The page of a list without a limit. */
 const DEFAULT_PAGE = 20;
@@ -121,34 +119,41 @@ class OwnedRecords {
 }
 
 /**
- * The routes of `WebhookApi` on `@leyyo/webhook`, for the owner `ownerOf` finds in each call. The
- * application declares the class, with its own security and FQN, so the routes are its own:
+ * The routes of `WebhookEndpointApi` and `WebhookDeliveryApi` on `@leyyo/webhook`, for the owner
+ * `ownerOf` finds in each call. The application declares the two classes, with its own security
+ * and FQNs, so the routes are its own:
  *
  * ```ts
- * @Controller()
- * @Authenticate()
- * export class HooksController extends WebhookController({
+ * const hooks = WebhookControllers({
  *   ownerOf: () => asl.find(AUTH_CLAIMS)?.['org'] as string | undefined,
- * }) {}
+ * });
+ *
+ * @Controller() @Authenticate() export class HookEndpointsController extends hooks.endpoints {}
+ * @Controller() @Authenticate() export class HookDeliveriesController extends hooks.deliveries {}
  * ```
  * @throws {DeveloperError} `leyyo.webhook.http.no-owner-of` without `options.ownerOf`.
  */
-export function WebhookController(options: WebhookControllerOptions): WebhookControllerClass {
+export function WebhookControllers(options: WebhookControllerOptions): {
+  /** Serves `WebhookEndpointApi`. */
+  readonly endpoints: typeof WebhookEndpointApi;
+  /** Serves `WebhookDeliveryApi`. */
+  readonly deliveries: typeof WebhookDeliveryApi;
+} {
   const given = options as Partial<WebhookControllerOptions> | undefined;
   if (typeof given?.ownerOf !== 'function') {
     throw new DeveloperError(
       'leyyo.webhook.http.no-owner-of',
-      'WebhookController(...) needs options.ownerOf',
+      'WebhookControllers(...) needs options.ownerOf',
       {
         hint: 'Every route acts for the owner of its call; taking the owner from the body would let any caller read and change the endpoints of another.',
-        fix: "WebhookController({ ownerOf: () => asl.find(AUTH_CLAIMS)?.['org'] as string | undefined })",
+        fix: "WebhookControllers({ ownerOf: () => asl.find(AUTH_CLAIMS)?.['org'] as string | undefined })",
       },
     );
   }
   const records = new OwnedRecords(given.ownerOf);
   const testType = given.testType ?? 'webhooks.test-sent';
 
-  class WebhookControllerBase extends WebhookApi {
+  class WebhookEndpointControllerBase extends WebhookEndpointApi {
     /**
      *
      */
@@ -237,14 +242,6 @@ export function WebhookController(options: WebhookControllerOptions): WebhookCon
     /**
      *
      */
-    // The keys are the service's, not an owner's; the class's security decides who reads them.
-    override publicKeys(): Promise<PublicKeys> {
-      return Promise.resolve({ publicKeys: webhooks.publicKeys() });
-    }
-
-    /**
-     *
-     */
     override async rotateSecret(input: EndpointPath, ctx?: HandlerContext): Promise<RotatedSecret> {
       await records.endpoint(input.endpointId, await records.owner(ctx));
       return webhookEndpoints.rotateSecret(input.endpointId);
@@ -264,6 +261,16 @@ export function WebhookController(options: WebhookControllerOptions): WebhookCon
       });
       const { items } = await webhooks.listDeliveries({ messageId }, { limit: 100 });
       return { messageId, deliveryIds: items.map((d) => d.id) };
+    }
+  }
+
+  class WebhookDeliveryControllerBase extends WebhookDeliveryApi {
+    /**
+     *
+     */
+    // The keys are the service's, not an owner's; the class's security decides who reads them.
+    override publicKeys(): Promise<PublicKeys> {
+      return Promise.resolve({ publicKeys: webhooks.publicKeys() });
     }
 
     /**
@@ -349,5 +356,5 @@ export function WebhookController(options: WebhookControllerOptions): WebhookCon
       return HttpList.of(await webhooks.listAttempts(input.deliveryId));
     }
   }
-  return WebhookControllerBase;
+  return { endpoints: WebhookEndpointControllerBase, deliveries: WebhookDeliveryControllerBase };
 }

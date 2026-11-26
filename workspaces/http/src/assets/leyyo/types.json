@@ -2,7 +2,7 @@
   "version": 1,
   "package": {
     "name": "@leyyo/webhook-http",
-    "version": "0.1.1"
+    "version": "0.1.2"
   },
   "packages": {
     "leyyo.http": "@leyyo/common-http",
@@ -22,55 +22,55 @@
     }
   },
   "handlers": {
-    "leyyo.webhook.http.WebhookApi.attempts": {
+    "leyyo.webhook.http.WebhookDeliveryApi.attempts": {
       "output": "leyyo.http.HttpList<leyyo.webhook.WebhookAttempt>"
     },
-    "leyyo.webhook.http.WebhookApi.create": {
-      "output": "leyyo.webhook.CreatedEndpoint"
-    },
-    "leyyo.webhook.http.WebhookApi.delivery": {
+    "leyyo.webhook.http.WebhookDeliveryApi.delivery": {
       "output": "leyyo.webhook.WebhookDelivery"
     },
-    "leyyo.webhook.http.WebhookApi.disable": {
-      "output": "leyyo.webhook.WebhookEndpoint"
-    },
-    "leyyo.webhook.http.WebhookApi.endpoint": {
-      "output": "leyyo.webhook.WebhookEndpoint"
-    },
-    "leyyo.webhook.http.WebhookApi.endpointDeliveries": {
+    "leyyo.webhook.http.WebhookDeliveryApi.endpointDeliveries": {
       "output": "leyyo.http.HttpList<leyyo.webhook.WebhookDelivery>"
     },
-    "leyyo.webhook.http.WebhookApi.endpoints": {
-      "output": "leyyo.http.HttpList<leyyo.webhook.WebhookEndpoint>"
-    },
-    "leyyo.webhook.http.WebhookApi.message": {
+    "leyyo.webhook.http.WebhookDeliveryApi.message": {
       "output": "leyyo.webhook.WebhookMessage"
     },
-    "leyyo.webhook.http.WebhookApi.messageDeliveries": {
+    "leyyo.webhook.http.WebhookDeliveryApi.messageDeliveries": {
       "output": "leyyo.http.HttpList<leyyo.webhook.WebhookDelivery>"
     },
-    "leyyo.webhook.http.WebhookApi.pause": {
-      "output": "leyyo.webhook.WebhookEndpoint"
-    },
-    "leyyo.webhook.http.WebhookApi.publicKeys": {
+    "leyyo.webhook.http.WebhookDeliveryApi.publicKeys": {
       "output": "leyyo.webhook.PublicKeys"
     },
-    "leyyo.webhook.http.WebhookApi.remove": {
-      "output": "undefined"
-    },
-    "leyyo.webhook.http.WebhookApi.replay": {
+    "leyyo.webhook.http.WebhookDeliveryApi.replay": {
       "output": "leyyo.webhook.QueuedDeliveries"
     },
-    "leyyo.webhook.http.WebhookApi.resume": {
+    "leyyo.webhook.http.WebhookEndpointApi.create": {
+      "output": "leyyo.webhook.CreatedEndpoint"
+    },
+    "leyyo.webhook.http.WebhookEndpointApi.disable": {
       "output": "leyyo.webhook.WebhookEndpoint"
     },
-    "leyyo.webhook.http.WebhookApi.rotateSecret": {
+    "leyyo.webhook.http.WebhookEndpointApi.endpoint": {
+      "output": "leyyo.webhook.WebhookEndpoint"
+    },
+    "leyyo.webhook.http.WebhookEndpointApi.endpoints": {
+      "output": "leyyo.http.HttpList<leyyo.webhook.WebhookEndpoint>"
+    },
+    "leyyo.webhook.http.WebhookEndpointApi.pause": {
+      "output": "leyyo.webhook.WebhookEndpoint"
+    },
+    "leyyo.webhook.http.WebhookEndpointApi.remove": {
+      "output": "undefined"
+    },
+    "leyyo.webhook.http.WebhookEndpointApi.resume": {
+      "output": "leyyo.webhook.WebhookEndpoint"
+    },
+    "leyyo.webhook.http.WebhookEndpointApi.rotateSecret": {
       "output": "leyyo.webhook.RotatedSecret"
     },
-    "leyyo.webhook.http.WebhookApi.sendTest": {
+    "leyyo.webhook.http.WebhookEndpointApi.sendTest": {
       "output": "leyyo.webhook.QueuedDeliveries"
     },
-    "leyyo.webhook.http.WebhookApi.update": {
+    "leyyo.webhook.http.WebhookEndpointApi.update": {
       "output": "leyyo.webhook.WebhookEndpoint"
     }
   }

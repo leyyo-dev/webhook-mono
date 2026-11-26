@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, type DocumentBase } from '@leyyo/document';
+import { DocumentCosmos } from '@leyyo/document-cosmos';
 import { DocumentCouchbase } from '@leyyo/document-couchbase';
 import { DocumentDynamodb, dynamodb } from '@leyyo/document-dynamodb';
 import { DocumentFirestore } from '@leyyo/document-firestore';
@@ -290,6 +291,48 @@ describe.skipIf(dynamoEndpoint === undefined)('dynamodb', () => {
   webhookStoreSuite('dynamodb', async () => {
     if (store === undefined) {
       throw new TypeError('the DynamoDB store did not open');
+    }
+    await empty(store, prefix);
+    const hooks = documentWebhookStore(store, { prefix });
+    await hooks.open();
+    return hooks;
+  });
+});
+
+// Cosmos DB runs when DOCUMENT_COSMOS_ENDPOINT is set (my-cosmos, or an account); every
+// collection of a store lives in one container, made for the file, emptied before each test and
+// deleted at the end.
+const cosmos = testTool.envOf('DOCUMENT_COSMOS');
+const cosmosEndpoint = cosmos['endpoint'];
+describe.skipIf(cosmosEndpoint === undefined)('cosmos', { timeout: 120_000 }, () => {
+  let store: DocumentCosmos | undefined;
+  const container = `webhook_${Date.now().toString(36)}`;
+  const prefix = 'webhook';
+
+  beforeAll(async () => {
+    store = DocumentCosmos.create('webhook-cosmos')
+      .configure({
+        endpoint: cosmosEndpoint ?? '',
+        key: cosmos['key'] ?? '',
+        database: cosmos['database'] ?? 'leyyo_test',
+        container,
+      })
+      .attach();
+    await store.connect();
+    await documentWebhookStore(store, { prefix, shouldCreateCollections: true }).open();
+  }, 300_000);
+
+  afterAll(async () => {
+    if (store?.isConnected === true) {
+      await store.collection(`${prefix}_endpoints`).native.delete();
+      await store.close();
+    }
+    documents.$testReset();
+  }, 300_000);
+
+  webhookStoreSuite('cosmos', async () => {
+    if (store === undefined) {
+      throw new TypeError('the Cosmos DB store did not open');
     }
     await empty(store, prefix);
     const hooks = documentWebhookStore(store, { prefix });

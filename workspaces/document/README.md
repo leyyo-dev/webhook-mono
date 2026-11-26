@@ -72,6 +72,9 @@ the start where `WEBHOOK_SCHEMA_ON_START` / `SCHEMA_ON_START` says so);
 ## Tests
 
 `webhookStoreSuite` of `@leyyo/webhook/testing/suite` runs on the memory store of `@leyyo/document`
-always, and on MongoDB, Couchbase, Firestore and DynamoDB when their variables are set
+always, and on MongoDB, Couchbase, Firestore, DynamoDB and Cosmos DB when their variables are set
 (`DOCUMENT_MONGODB_URL`, `DOCUMENT_COUCHBASE_URL`, `FIRESTORE_EMULATOR_HOST`,
-`DOCUMENT_DYNAMODB_ENDPOINT`, with the other keys of the container catalog).
+`DOCUMENT_DYNAMODB_ENDPOINT`, `DOCUMENT_COSMOS_ENDPOINT`, with the other keys of the container
+catalog). On Cosmos DB every collection lives in the store's one container; the emulator was run,
+an account not yet: a real account serves a sort by two keys only from a composite index of the
+container, which the emulator does not ask for.

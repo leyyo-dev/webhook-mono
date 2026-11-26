@@ -10,7 +10,7 @@ import { Controller, HTTP_REQUEST, httpServer } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
 import { webhooks, WebhookSettings } from '@leyyo/webhook';
 import { memoryWebhookReceiver, memoryWebhookStore } from '@leyyo/webhook/testing';
-import { WebhookController } from '@leyyo/webhook-http';
+import { WebhookControllers } from '@leyyo/webhook-http';
 import type {
   CreatedEndpoint,
   QueuedDeliveries,
@@ -21,10 +21,15 @@ import type {
 } from '@leyyo/webhook-types';
 
 /** The owner of a call: the `owner-id` header, standing in for the claims of a real service. */
-@Controller()
-class HooksController extends WebhookController({
+const hooks = WebhookControllers({
   ownerOf: (ctx) => ctx?.find(HTTP_REQUEST)?.headers['owner-id'],
-}) {}
+});
+
+@Controller()
+class HookEndpointsController extends hooks.endpoints {}
+
+@Controller()
+class HookDeliveriesController extends hooks.deliveries {}
 
 /** The status and the parsed body of an answer. */
 interface Answer<T> {
@@ -81,7 +86,7 @@ beforeAll(async () => {
   const server = NodeHttpProvider.create()
     .http({ port: 0, host: '127.0.0.1', contextPath: 'billing' })
     .attach();
-  httpServer.mount({ controllers: [HooksController] });
+  httpServer.mount({ controllers: [HookEndpointsController, HookDeliveriesController] });
   const address = await server.listen();
   base = `http://127.0.0.1:${String(address.port)}`;
 });
@@ -284,8 +289,8 @@ describe('keys', () => {
 });
 
 describe('setup', () => {
-  test('[webhook-t89] WebhookController without ownerOf is a developer error', () => {
-    const error = testTool.errorOf(() => WebhookController({} as never)) as DeveloperError;
+  test('[webhook-t89] WebhookControllers without ownerOf is a developer error', () => {
+    const error = testTool.errorOf(() => WebhookControllers({} as never)) as DeveloperError;
     assert.equal(error.code, 'leyyo.webhook.http.no-owner-of');
   });
 });

@@ -72,7 +72,9 @@ export class PauseEndpointBody implements PauseEndpointRequest {
 /** The deliveries of an endpoint, the latest first, of one status or all. */
 export class EndpointDeliveriesQuery extends PageQuery {
   @Path() @Field('leyyo.core.PlainText') endpointId!: string;
-  @Query() @Field('leyyo.webhook.DeliveryStatus | undefined') status?: DeliveryStatus;
+  @Query()
+  @Field("'pending' | 'failed' | 'succeeded' | 'dead' | undefined")
+  status?: DeliveryStatus;
 }
 
 /** The deliveries of a message, the latest first. */
@@ -87,16 +89,15 @@ export class ReplayBody implements ReplayRequest {
 }
 
 /**
- * The webhooks of the caller: its endpoints, their secrets, pauses and test calls, its messages,
- * their deliveries and attempts, and replays. Every route acts for the owner the service finds in
- * the call (`ownerOf` of `WebhookController`), never for one named in the body; a record of
- * another owner answers 404, so its existence does not leak. A service serves it with
- * `WebhookController(...)`; another service calls it with `@Remote`, extending this contract.
+ * The endpoints of the caller: register, read, change, pause, resume, disable and remove them,
+ * rotate their secrets and send them a test message. Every route acts for the owner the service
+ * finds in the call (`ownerOf` of `WebhookControllers`), never for one named in the body; an
+ * endpoint of another owner answers 404, so its existence does not leak. Another service calls it
+ * with `@Remote`, extending this contract.
  */
-// claude-ignore sty.3 -- remote contract of the webhook routes; clients extend it whole with @Remote
 @Fqn(FQN)
 @HttpApi('/webhooks')
-export class WebhookApi {
+export class WebhookEndpointApi {
   /** The endpoints of the owner, the oldest first (`limit`, `offset`). */
   @Get('/endpoints')
   @Input(EndpointListQuery)
@@ -158,15 +159,6 @@ export class WebhookApi {
     return contract(input);
   }
 
-  /**
-   * The public keys the service signs with (`v2a`, with the endpoint's id); empty when it signs
-   * only with the secrets of the endpoints (`v1`).
-   */
-  @Get('/public-keys')
-  publicKeys(): Promise<PublicKeys> {
-    return contract(undefined);
-  }
-
   /** Gives an endpoint a new secret, in this answer only; the old one signs for a while. */
   @Post('/endpoints/:endpointId/rotate-secret')
   @Input(EndpointPath)
@@ -181,6 +173,25 @@ export class WebhookApi {
   @Status(202)
   sendTest(input: EndpointPath): Promise<QueuedDeliveries> {
     return contract(input);
+  }
+}
+
+/**
+ * The messages of the caller, their deliveries and attempts, replays, and the public keys of the
+ * service's `v2a` signatures. Every route but `public-keys` acts for the owner of the call, like
+ * `WebhookEndpointApi`; a record of another owner answers 404. Another service calls it with
+ * `@Remote`, extending this contract.
+ */
+@Fqn(FQN)
+@HttpApi('/webhooks')
+export class WebhookDeliveryApi {
+  /**
+   * The public keys the service signs with (`v2a`, with the endpoint's id); empty when it signs
+   * only with the secrets of the endpoints (`v1`).
+   */
+  @Get('/public-keys')
+  publicKeys(): Promise<PublicKeys> {
+    return contract(undefined);
   }
 
   /** The deliveries of an endpoint, the latest first (`status`, `limit`, `offset`). */

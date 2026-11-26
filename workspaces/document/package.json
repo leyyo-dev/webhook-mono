@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-document",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The store of @leyyo/webhook on a document store of @leyyo/document: endpoints, messages, deliveries and attempts in four collections",
   "keywords": [
     "leyyo",
@@ -62,6 +62,7 @@
   "devDependencies": {
     "@leyyo/core": "^2.0.97",
     "@leyyo/document": "^2.0.19",
+    "@leyyo/document-cosmos": "^2.0.8",
     "@leyyo/document-couchbase": "^2.0.7",
     "@leyyo/document-dynamodb": "^2.0.8",
     "@leyyo/document-firestore": "^2.0.9",

@@ -11,11 +11,11 @@ export {
   PauseEndpointBody,
   ReplayBody,
   UpdateEndpointBody,
-  WebhookApi,
+  WebhookDeliveryApi,
+  WebhookEndpointApi,
 } from './api.ts';
 export {
-  WebhookController,
-  type WebhookControllerClass,
+  WebhookControllers,
   type WebhookControllerOptions,
   type WebhookOwnerOf,
 } from './controller.ts';
