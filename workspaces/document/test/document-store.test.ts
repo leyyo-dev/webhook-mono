@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { documents, type DocumentBase } from '@leyyo/document';
+import { DocumentChangedError, documents, type DocumentBase } from '@leyyo/document';
 import { DocumentCosmos } from '@leyyo/document-cosmos';
 import { DocumentCouchbase } from '@leyyo/document-couchbase';
 import { DocumentDynamodb, dynamodb } from '@leyyo/document-dynamodb';
@@ -115,6 +115,52 @@ describe('memory', () => {
     }
     assert.equal(await store.findDelivery('d-1'), undefined);
     assert.equal(await store.removeEndpoint('ep-missing'), false);
+  });
+
+  test('[webhook-t111] a claim that loses a delivery to another pod fills its batch with the next ones', async () => {
+    const store = documentWebhookStore(await memory(), { shouldCreateCollections: true });
+    await store.open();
+    const at = (seconds: number): string =>
+      new Date(Date.UTC(2026, 10, 26, 9, 0, seconds)).toISOString();
+    const delivery = (id: string, seconds: number) => ({
+      id,
+      messageId: 'msg-1',
+      endpointId: 'ep-1',
+      owner: 'org-1',
+      status: 'pending' as const,
+      attempt: 0,
+      nextAt: at(seconds),
+      createdAt: at(seconds),
+    });
+    await store.addMessage(
+      { id: 'msg-1', owner: 'org-1', type: 'a.b', body: '{}', createdAt: at(0) },
+      [delivery('d-1', 1), delivery('d-2', 2), delivery('d-3', 3)],
+    );
+    // Another pod changes d-1 between the read and the claim of this one.
+    const proto = Object.getPrototypeOf((await memory()).collection('webhook_deliveries')) as {
+      replace: (this: unknown, key: string, ...rest: unknown[]) => Promise<unknown>;
+    };
+    const replace = proto.replace;
+    proto.replace = async function (this: unknown, key: string, ...rest: unknown[]) {
+      if (key === 'd-1') {
+        throw new DocumentChangedError({ key });
+      }
+      return replace.call(this, key, ...rest);
+    };
+    try {
+      const claimed = await store.claimDue({
+        now: new Date(at(10)),
+        limit: 2,
+        owner: 'p1',
+        until: new Date(at(70)),
+      });
+      assert.deepEqual(
+        claimed.map((d) => d.id),
+        ['d-2', 'd-3'],
+      );
+    } finally {
+      proto.replace = replace;
+    }
   });
 });
 

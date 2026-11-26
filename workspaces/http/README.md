@@ -85,6 +85,7 @@ has more than ten routes):
 | `POST`   | `/endpoints/:endpointId/pause`         | `{ ms }` or until resumed                                       |
 | `POST`   | `/endpoints/:endpointId/resume`        | active again, its failures forgotten                            |
 | `POST`   | `/endpoints/:endpointId/disable`       | disabled by its owner                                           |
+| `GET`    | `/public-keys`                         | the public keys of `v2a` signatures; none without them          |
 | `POST`   | `/endpoints/:endpointId/rotate-secret` | a new secret, shown only here; the old one signs for a day      |
 | `POST`   | `/endpoints/:endpointId/send-test`     | 202; a test message to it alone, whatever its types             |
 | `GET`    | `/endpoints/:endpointId/deliveries`    | its deliveries, the latest first; `?status=dead`                |
@@ -95,7 +96,9 @@ has more than ten routes):
 | `GET`    | `/deliveries/:deliveryId/attempts`     | its tries still kept: status, duration, the start of the answer |
 
 Lists answer `{ items, pagination }` and take `limit` (1 to 100) and `offset`, corrected rather
-than refused. Wrong input (a URL the rules refuse, an event type that is not valid) is 400.
+than refused. A URL the rules refuse or an event type that is not valid is 400 (`WebhookUrlInvalidError`,
+`WebhookTypeInvalidError`); an input that does not fit its field (a `status` that is no delivery
+status, a `limit` that is no number) is 422 `ValidationError`.
 
 Another service calls the routes with `@Remote`, extending `WebhookEndpointApi` and
 `WebhookDeliveryApi`.

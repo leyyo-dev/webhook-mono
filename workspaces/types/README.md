@@ -42,6 +42,7 @@ routes of `@leyyo/webhook-http` takes its shapes from here and never writes them
 | `WebhookEndpoint`                                                                         | an endpoint without its secrets           |
 | `CreatedEndpoint`                                                                         | a new endpoint and its secret, shown once |
 | `RotatedSecret`                                                                           | a new secret, shown once                  |
+| `PublicKeys`                                                                              | the public keys of `v2a` signatures       |
 | `WebhookMessage`                                                                          | a message with its body as it was sent    |
 | `WebhookDelivery`                                                                         | a message on its way to one endpoint      |
 | `WebhookAttempt`                                                                          | one try of a delivery                     |

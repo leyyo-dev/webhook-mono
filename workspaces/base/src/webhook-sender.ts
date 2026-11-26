@@ -81,12 +81,16 @@ interface TryInput {
   readonly secrets: readonly string[];
 }
 
+/** A `Retry-After` of an answer: seconds to wait, or the time (epoch ms) of an HTTP date. */
+type RetryAfter = { readonly waitMs: number } | { readonly untilMs: number };
+
 /** How a try ended, before it is written. */
 interface TryEnd {
   readonly kind: 'succeeded' | 'failed' | 'dead' | 'gone';
   readonly status?: number;
   readonly error?: string;
-  readonly retryAfterMs?: number;
+  /** What `Retry-After` asked: a wait in milliseconds, or an absolute time (an HTTP date). */
+  readonly retryAfter?: RetryAfter;
 }
 
 const log = logger.named('leyyo.webhook.WebhookSender');
@@ -322,6 +326,20 @@ class WebhookSenderImpl implements WebhookSender {
         log.error('a webhook delivery cannot be sent', { deliveryId: delivery.id, error: e });
         return await this._die(state, delivery, this._nameOf(e));
       }
+      // A try of this round may have paused or disabled the endpoint meanwhile (its write is in the
+      // round's cache); a call already on its way finishes, the next ones wait or die.
+      const latest = await this._endpointOf(state, endpointId);
+      if (latest?.status === 'disabled' || latest === undefined) {
+        return await this._die(
+          state,
+          delivery,
+          latest === undefined ? 'endpoint-removed' : 'endpoint-disabled',
+        );
+      }
+      if (latest.status === 'paused' && latest.pausedUntil !== undefined) {
+        await store.postpone(delivery.id, this._owner, new Date(latest.pausedUntil));
+        return 'postponed';
+      }
       return await this._try(state, { delivery, endpoint, message, url, secrets });
     } finally {
       state.busy.set(endpointId, (state.busy.get(endpointId) ?? 1) - 1);
@@ -385,7 +403,7 @@ class WebhookSenderImpl implements WebhookSender {
       ...(end.status === undefined ? {} : { lastStatus: end.status }),
       ...(end.error === undefined ? {} : { lastError: end.error }),
       ...(kind === 'failed'
-        ? { nextAt: this._nextAt(at, waits[attempt - 1] ?? 0, options, end.retryAfterMs) }
+        ? { nextAt: this._nextAt(at, waits[attempt - 1] ?? 0, options, end.retryAfter) }
         : { doneAt: at.toISOString() }),
     };
     if (!(await state.store.finishTry(delivery.id, this._owner, update, record))) {
@@ -416,38 +434,45 @@ class WebhookSenderImpl implements WebhookSender {
     if (status === 410) {
       return { kind: 'gone', status };
     }
-    const retryAfterMs =
+    const retryAfter =
       status === 429 || status === 503
         ? this._retryAfterOf(reply.headers['retry-after'])
         : undefined;
-    return { kind: 'failed', status, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
+    return { kind: 'failed', status, ...(retryAfter === undefined ? {} : { retryAfter }) };
   }
 
-  /** The time of the next try: the wait with its jitter, or what `Retry-After` asked, at most twice the wait. */
+  /**
+   * The time of the next try: the wait of the schedule with its jitter; or what `Retry-After`
+   * asked, as it is (no jitter: the receiver chose it), sooner than the schedule too, at most twice
+   * the wait. Seconds count from the round's time; an HTTP date is a time of its own.
+   */
   private _nextAt(
     at: Date,
     waitMs: number,
     options: WebhookSettings,
-    retryAfterMs: number | undefined,
+    retryAfter: RetryAfter | undefined,
   ): string {
-    const jitter = Math.min(1, Math.max(0, options.jitter));
-    let ms = Math.max(0, waitMs) * (1 - jitter + Math.random() * 2 * jitter);
-    if (retryAfterMs !== undefined) {
-      ms = Math.min(retryAfterMs, Math.max(0, waitMs) * 2);
+    const start = at.getTime();
+    const latest = start + Math.max(0, waitMs) * 2;
+    if (retryAfter !== undefined) {
+      const asked = 'waitMs' in retryAfter ? start + retryAfter.waitMs : retryAfter.untilMs;
+      return new Date(Math.min(latest, Math.max(start, asked))).toISOString();
     }
-    return new Date(at.getTime() + Math.round(ms)).toISOString();
+    const jitter = Math.min(1, Math.max(0, options.jitter));
+    const ms = Math.max(0, waitMs) * (1 - jitter + Math.random() * 2 * jitter);
+    return new Date(start + Math.round(ms)).toISOString();
   }
 
-  /** `Retry-After` in milliseconds: seconds or an HTTP date; `undefined` for neither. */
-  private _retryAfterOf(value: string | undefined): number | undefined {
+  /** What a `Retry-After` asks: seconds or an HTTP date; `undefined` for neither. */
+  private _retryAfterOf(value: string | undefined): RetryAfter | undefined {
     if (value === undefined) {
       return undefined;
     }
     if (/^\d+$/.test(value.trim())) {
-      return Number(value.trim()) * 1000;
+      return { waitMs: Number(value.trim()) * 1000 };
     }
     const date = Date.parse(value);
-    return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+    return Number.isNaN(date) ? undefined : { untilMs: date };
   }
 
   /**

@@ -5,7 +5,7 @@ guard of `@leyyo/http` (`addressGuard`, section 7), `@leyyo/webhook` (sections 4
 what changed while it was built is noted where it happened), and the stores `@leyyo/webhook-sql`
 and `@leyyo/webhook-document` (their READMEs say how they work), and the routes `@leyyo/webhook-http`
 with `@leyyo/webhook-types` (section 10; the application declares the controller with its own
-security, `WebhookController({ ownerOf })`, and the literal lists moved from `@leyyo/webhook` to
+security, `WebhookControllers({ ownerOf })`, and the literal lists moved from `@leyyo/webhook` to
 the types package, which the base re-exports), and the asymmetric `v2a` signatures (section 3).
 Nothing is left in leyyo/common-mono `docs/todo.md`. The decisions of section 12 were taken on 2026-11-26 (the user:
 the recommendations as written).
@@ -36,7 +36,7 @@ Why not leyyo's hooks: they are pulled by a leyyo application and carry metadata
 | `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver and the shared store suite under `/testing` |
 | `workspaces/sql`       | `@leyyo/webhook-sql`       | the store on a connection of `@leyyo/sql`                                                                                                          |
 | `workspaces/document`  | `@leyyo/webhook-document`  | the store on a store of `@leyyo/document`                                                                                                          |
-| `workspaces/http`      | `@leyyo/webhook-http`      | later: the management routes as a contract of `@leyyo/common-http` (section 10)                                                                    |
+| `workspaces/http`      | `@leyyo/webhook-http`      | the management routes as a contract of `@leyyo/common-http` (section 10)                                                                           |
 | `workspaces/types`     | `@leyyo/webhook-types`     | with `webhook-http` only: the shapes of its answers, for front ends (`mon.2.1`)                                                                    |
 
 - All are `x-be-component` (`web.1.6`: no front end runs this code). `webhook-signature` is a light
@@ -129,7 +129,9 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
 - **Atomic with a record write.** `emit` does not join the caller's transaction. A webhook that must
   leave exactly when a record changes is emitted from the record's event through the outbox of
   `@leyyo/entity` (a handler of its relay); the relay delivers at least once, so the handler passes
-  the event id as `key` and a repeated event emits nothing.
+  a key that names the change, and a repeated event emits nothing: the record's id and revision
+  (an in-process handler of the relay gets the topic and the data, no event id), or the event id
+  a broker carries.
 - `emit` checks `type` and the size of the body (`maxBodyBytes`, 256 KiB) and fails with
   `WebhookBodyTooLargeError`; it never calls a receiver itself.
 
@@ -167,8 +169,8 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
   `timestamp` or fetch the current state; the README says so.
 - **Concurrency** per endpoint is capped (`perEndpoint`, 4), so one slow receiver neither takes all
   the sender's slots nor gets flooded.
-- Metrics (`g:nam.10`): `webhook_deliveries_total{result}`, `webhook_delivery_duration_seconds`,
-  `webhook_deliveries_due` (a gauge); never the URL or the owner as a label.
+- Metrics (`g:nam.10`): `webhook_deliveries_total{result}`, `webhook_delivery_duration_seconds`;
+  never the URL or the owner as a label.
 
 ## 7. Address guard (SSRF)
 

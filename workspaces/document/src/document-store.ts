@@ -58,6 +58,9 @@ type Change<R, T> = { readonly write: R; readonly result: T } | { readonly resul
 /** How often a change that lost a race (a changed CAS) reads the document again. */
 const RETRIES = 5;
 
+/** How many reads one claim makes at most to fill its batch. */
+const CLAIM_READS = 3;
+
 const log = logger.named('leyyo.webhook.document.DocumentWebhookStore');
 
 /** Whether the value is a document store. */
@@ -275,45 +278,75 @@ class DocumentWebhookStore implements WebhookStore {
 
   /**
    * Reads the due deliveries, the oldest first, and claims each with a write guarded by its CAS; a
-   * delivery another pod claimed in between fails its CAS and is left to that pod.
+   * delivery another pod claimed in between fails its CAS and is left to that pod, and the batch
+   * is filled with the next ones (`CLAIM_READS` reads at most).
    */
   async claimDue(options: ClaimDueOptions): Promise<readonly WebhookDeliveryRecord[]> {
     const deliveries = this._ready().deliveries;
-    const due = await deliveries.find({
-      where: [{ path: 'availableAt', op: 'lte', values: [options.now.toISOString()] }],
-      orderBy: [{ path: 'availableAt', direction: 'asc' }],
-      limit: Math.max(0, options.limit),
-      isConsistent: true,
-    });
-    const now = options.now.getTime();
+    const limit = Math.max(0, options.limit);
     const claimed: WebhookDeliveryRecord[] = [];
-    for (const found of due) {
-      const record = this._delivery(found);
-      if (
-        (record.status !== 'pending' && record.status !== 'failed') ||
-        record.nextAt === undefined ||
-        Date.parse(record.nextAt) > now ||
-        (record.claimedUntil !== undefined && Date.parse(record.claimedUntil) > now)
-      ) {
-        continue;
-      }
-      const taken: WebhookDeliveryRecord = {
-        ...record,
-        claimedBy: options.owner,
-        claimedUntil: options.until.toISOString(),
-      };
-      try {
-        await deliveries.replace(found.key, this._deliveryDocument(taken), this._guard(found));
-        claimed.push(taken);
-      } catch (e) {
-        if (!(e instanceof DocumentChangedError || e instanceof DocumentMissingError)) {
-          throw e;
+    // A delivery another pod took between the read and the claim is skipped; the batch is filled
+    // with the next ones, a few reads at most. Claimed ones leave the query, skipped ones stay.
+    let skipped = 0;
+    for (let read = 0; read < CLAIM_READS && claimed.length < limit; read++) {
+      const asked = limit - claimed.length;
+      const due = await deliveries.find({
+        where: [{ path: 'availableAt', op: 'lte', values: [options.now.toISOString()] }],
+        orderBy: [{ path: 'availableAt', direction: 'asc' }],
+        limit: asked,
+        offset: skipped,
+        isConsistent: true,
+      });
+      for (const found of due) {
+        const taken = await this._claim(found, options);
+        if (taken === undefined) {
+          skipped++;
+        } else {
+          claimed.push(taken);
         }
+      }
+      if (due.length < asked) {
+        break;
       }
     }
     return claimed.sort(
       (a, b) => Date.parse(a.nextAt ?? '') - Date.parse(b.nextAt ?? '') || a.id.localeCompare(b.id),
     );
+  }
+
+  /** Claims one due-looking delivery guarded by its CAS; `undefined` when it is not claimable. */
+  private async _claim(
+    found: DocumentRecord,
+    options: ClaimDueOptions,
+  ): Promise<WebhookDeliveryRecord | undefined> {
+    const now = options.now.getTime();
+    const record = this._delivery(found);
+    if (
+      (record.status !== 'pending' && record.status !== 'failed') ||
+      record.nextAt === undefined ||
+      Date.parse(record.nextAt) > now ||
+      (record.claimedUntil !== undefined && Date.parse(record.claimedUntil) > now)
+    ) {
+      return undefined;
+    }
+    const taken: WebhookDeliveryRecord = {
+      ...record,
+      claimedBy: options.owner,
+      claimedUntil: options.until.toISOString(),
+    };
+    try {
+      await this._ready().deliveries.replace(
+        found.key,
+        this._deliveryDocument(taken),
+        this._guard(found),
+      );
+      return taken;
+    } catch (e) {
+      if (e instanceof DocumentChangedError || e instanceof DocumentMissingError) {
+        return undefined;
+      }
+      throw e;
+    }
   }
 
   async postpone(id: string, owner: string, nextAt: Date): Promise<void> {

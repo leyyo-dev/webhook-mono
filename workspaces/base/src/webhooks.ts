@@ -79,7 +79,8 @@ export interface Webhooks {
    * Keeps a message and one delivery per endpoint of the owner that takes its type (paused ones
    * too, disabled ones not); the sender calls them. The body is `{ "type", "timestamp", "data" }`.
    * It does not join a transaction of the caller: a message that must leave with a record's change
-   * is emitted from the record's event (the outbox of `@leyyo/entity`) with the event's id as `key`.
+   * is emitted from the record's event (the outbox of `@leyyo/entity`) with a `key` that names the
+   * change: the record's id and revision, or the event id a broker carries.
    * @throws {WebhookTypeInvalidError} For a type that is not valid.
    * @throws {WebhookBodyTooLargeError} For a body over `maxBodyBytes`.
    * @throws {DeveloperError} `leyyo.webhook.invalid-input` (an empty owner or key, data that is no JSON).

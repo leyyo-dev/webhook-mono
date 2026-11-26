@@ -62,7 +62,9 @@ the start where `WEBHOOK_SCHEMA_ON_START` / `SCHEMA_ON_START` says so);
 - A delivery carries `availableAt`: its `nextAt` while it waits, the end of its claim while it is
   claimed, nothing once it succeeded or died. One condition and one index find the due ones.
 - A claim and every change of a delivery or an endpoint read it and replace it guarded by its CAS;
-  a write that lost a race reads again, so two pods never take the same delivery.
+  a write that lost a race reads again, so two pods never take the same delivery. A delivery a
+  claim loses to another pod is skipped and the batch is filled with the next ones (three reads at
+  most).
 - A message is written after its deliveries: its insert decides. When another emit with the key
   won, the deliveries written here are removed again; when the process stops in between, they find
   no message and die (`message-removed`) instead of being sent twice.

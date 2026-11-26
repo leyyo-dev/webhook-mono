@@ -239,6 +239,34 @@ describe('sending', () => {
     assert.equal((await webhooks.listDeliveries({ messageId })).items[0]?.nextAt, iso(25_000));
   });
 
+  test('[webhook-t109] a Retry-After date is a time of its own, never before the round', async () => {
+    await endpointFor();
+    setSettings({ schedule: [60_000, 60_000] });
+    const { messageId } = await webhooks.emit(paid());
+    receiver.answer = () => reply(503, { 'retry-after': at(110_000).toUTCString() });
+    await webhooks.runDue(at(100_000));
+    assert.equal((await webhooks.listDeliveries({ messageId })).items[0]?.nextAt, iso(110_000));
+    receiver.answer = () => reply(503, { 'retry-after': at(0).toUTCString() });
+    await webhooks.runDue(at(110_000));
+    assert.equal((await webhooks.listDeliveries({ messageId })).items[0]?.nextAt, iso(110_000));
+  });
+
+  test('[webhook-t110] after a try of a round disables an endpoint, its next deliveries of the round die untried', async () => {
+    const endpoint = await endpointFor();
+    setSettings({ concurrency: 1 });
+    receiver.answer = () => reply(410);
+    await webhooks.emit(paid(1));
+    await webhooks.emit(paid(2));
+    assert.deepEqual(await webhooks.runDue(at(0)), {
+      succeeded: 0,
+      failed: 0,
+      dead: 2,
+      postponed: 0,
+    });
+    assert.equal(receiver.calls.length, 1);
+    assert.equal((await webhookEndpoints.find(endpoint.id))?.disabledReason, 'gone');
+  });
+
   test('[webhook-t40] a receiver that cannot be reached is a failed try with the error', async () => {
     await endpointFor();
     receiver.answer = () => {

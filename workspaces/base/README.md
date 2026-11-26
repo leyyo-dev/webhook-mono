@@ -102,8 +102,10 @@ const { messageId, deliveries } = await webhooks.emit({
 - One delivery is made per endpoint of the owner that takes the type, paused ones too. An endpoint
   created later does not get older messages.
 - `emit` does not join a transaction of the caller. A webhook that must leave with a record's
-  change is emitted from the record's event (the outbox of `@leyyo/entity`) with the event's id as
-  `key`: the outbox delivers at least once, the key makes a repeat add nothing.
+  change is emitted from the record's event (the outbox of `@leyyo/entity`) with a `key` that names
+  the change: the outbox delivers at least once, the key makes a repeat add nothing. Use the
+  record's id and its revision (`invoice-paid:${id}:${revision}`); an in-process handler of the
+  outbox gets the topic and the data, no event id, while a broker carries one.
 
 ## Sending
 
@@ -125,6 +127,11 @@ and `webhook-signature`, `content-type: application/json` and the `user-agent` o
   deliveries wait and are sent when the pause ends. An endpoint that fails for `disableAfterMs`
   (5 days) without a success is disabled (`'failing'`); the waiting deliveries of a disabled or
   removed endpoint die.
+- A `Retry-After` is taken as the receiver asked, without jitter, sooner than the schedule too, at
+  most twice the wait of the schedule: seconds count from the round, an HTTP date is a time of its
+  own (never before the round).
+- A try that pauses or disables an endpoint stops its next deliveries of the same round: they wait
+  or die untried. A call already on its way when that happens finishes.
 - One endpoint gets at most `perEndpoint` (4) calls at a time from a pod.
 - Delivery is at least once and not in order: the receiver drops repeats by `webhook-id` and reads
   `timestamp`, or fetches the current state.
