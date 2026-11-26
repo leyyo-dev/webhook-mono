@@ -41,7 +41,8 @@ export interface WebhookSchemeInput {
   readonly url?: string;
   /**
    * How far a signed timestamp may be from now, either way; `WEBHOOK_TOLERANCE_MS` (5 minutes) by
-   * default. Only `standard`, `stripe` and `slack` sign a timestamp.
+   * default. `standard`, `stripe` and `slack` sign a timestamp; `qstash` checks the `exp` and
+   * `nbf` claims of its token against it.
    */
   readonly toleranceMs?: number;
   /** Now, in epoch milliseconds; for tests. */
@@ -53,10 +54,14 @@ export interface VerifiedSchemeWebhook {
   /**
    * The id of the message, the same on every try, when the scheme sends one in a header:
    * `webhook-id` (`standard`), `X-GitHub-Delivery` (`github`), `X-Shopify-Webhook-Id`
-   * (`shopify`). Stripe has it in the body (`id` of the event), Slack has none.
+   * (`shopify`), `Upstash-Message-Id` (`qstash`). Stripe has it in the body (`id` of the event),
+   * Slack has none.
    */
   readonly id?: string;
-  /** The signed timestamp in Unix seconds: `standard`, `stripe` and `slack`. */
+  /**
+   * The signed timestamp in Unix seconds: `standard`, `stripe` and `slack`; for `qstash` the `iat`
+   * claim of its token, when it has one.
+   */
   readonly timestampS?: number;
 }
 
@@ -218,7 +223,11 @@ class WebhookSchemesImpl implements WebhookSchemes {
       throw new WebhookSignatureInvalidError();
     }
     const id = webhookHeaderReader.find(input.headers, 'Upstash-Message-Id');
-    return id === undefined ? {} : { id };
+    const iat = claims['iat'];
+    return {
+      ...(id === undefined ? {} : { id }),
+      ...(typeof iat === 'number' ? { timestampS: iat } : {}),
+    };
   }
 
   /** The secrets of a provider scheme; a developer error for none. */

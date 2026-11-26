@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { BaseError, config, Input, Output, provider, type DeveloperError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { HttpApi, Post, Status } from '@leyyo/common-http';
@@ -11,10 +11,13 @@ import { memoryWebhookIdStore, VerifyWebhook, type WebhookIdStore } from '@leyyo
 
 const SECRET = webhookSignature.createSecret();
 const GITHUB_SECRET = 'gh-secret';
+const QSTASH_KEY = 'sig_7kYjw48mhY7kAjqNGcy6cr29RJ6r';
+const QSTASH_URL = 'https://velo.example/hooks/qstash';
 const ids: WebhookIdStore = memoryWebhookIdStore();
 
 /** What the handlers saw: the parsed bodies, by route. */
-const seen: Record<'standard' | 'github' | 'slow' | 'flaky', unknown[]> = {
+const seen: Record<'standard' | 'github' | 'slow' | 'flaky' | 'qstash', unknown[]> = {
+  qstash: [],
   standard: [],
   github: [],
   slow: [],
@@ -44,6 +47,16 @@ class HooksApi {
   @Status(204)
   github(input: unknown): Promise<void> {
     seen.github.push(input);
+    return Promise.resolve();
+  }
+
+  @Post('/qstash')
+  @VerifyWebhook({ scheme: 'qstash', secrets: [QSTASH_KEY], url: () => QSTASH_URL, ids: false })
+  @Input('unknown')
+  @Output('undefined')
+  @Status(204)
+  qstash(input: unknown): Promise<void> {
+    seen.qstash.push(input);
     return Promise.resolve();
   }
 
@@ -91,6 +104,26 @@ const post = (path: string, body: string, headers: Record<string, string>): Prom
 const signed = (id: string, body: string): Record<string, string> => ({
   ...webhookSignature.sign({ id, body, secrets: [SECRET] }),
 });
+
+/** An `Upstash-Signature` of a body for an address, signed now. */
+const qstashSigned = (body: string, sub: string): Record<string, string> => {
+  const nowS = Math.floor(Date.now() / 1000);
+  const head = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({
+      iss: 'Upstash',
+      sub,
+      iat: nowS,
+      nbf: nowS,
+      exp: nowS + 300,
+      body: createHash('sha256').update(body).digest('base64url'),
+    }),
+  ).toString('base64url');
+  const signature = createHmac('sha256', QSTASH_KEY)
+    .update(`${head}.${payload}`)
+    .digest('base64url');
+  return { 'Upstash-Signature': `${head}.${payload}.${signature}`, 'Upstash-Message-Id': 'msg_1' };
+};
 
 beforeAll(async () => {
   config.load({ sources: [testTool.source({})] });
@@ -215,5 +248,17 @@ describe('@VerifyWebhook', () => {
       VerifyWebhook({ scheme: 'paypal' as 'github', secrets: ['s'] }),
     ) as DeveloperError;
     assert.equal(scheme.code, 'leyyo.webhook.receiver.unknown-scheme');
+  });
+});
+
+describe('qstash on a route', () => {
+  test('[webhook-t132] the url option checks the sub claim: a message signed for another address is refused', async () => {
+    const body = '{"to":"zosia@mail.example"}';
+    const refused = await post('/qstash', body, qstashSigned(body, 'https://velo.example/other'));
+    assert.equal(refused.status, 401);
+    assert.equal(seen.qstash.length, 0);
+    const passed = await post('/qstash', body, qstashSigned(body, QSTASH_URL));
+    assert.equal(passed.status, 204);
+    assert.equal(seen.qstash.length, 1);
   });
 });

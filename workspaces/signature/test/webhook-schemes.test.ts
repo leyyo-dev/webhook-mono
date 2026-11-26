@@ -209,7 +209,7 @@ describe('qstash', () => {
         url: URL,
         nowMs: NOW_MS,
       });
-      assert.deepEqual(verified, { id: 'msg_1' });
+      assert.deepEqual(verified, { id: 'msg_1', timestampS: NOW_S });
     }
   });
 

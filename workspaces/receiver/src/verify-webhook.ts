@@ -35,9 +35,16 @@ export interface VerifyWebhookOptions {
   /** How far a signed timestamp may be from now, either way; 5 minutes by default. */
   readonly toleranceMs?: number;
   /**
+   * The public address the sender calls, for `qstash`: the `sub` claim of its signature must equal
+   * it, so a message signed for another of your endpoints is refused. A function is read on every
+   * call (from config). The route cannot know it itself behind a proxy or a gateway; not checked
+   * when left out.
+   */
+  readonly url?: string | (() => string | Promise<string>);
+  /**
    * Where the ids of handled messages are kept, so a message runs once; a memory store of the pod
    * by default, `false` to run every call. Only schemes that send an id use it: `standard`,
-   * `github`, `shopify`.
+   * `github`, `shopify`, `qstash`.
    */
   readonly ids?: WebhookIdStore | false;
   /** How long a handled id is kept; `WEBHOOK_KEEP_MS` (24 hours) by default. */
@@ -69,6 +76,7 @@ class WebhookGate {
     const scheme = options.scheme ?? 'standard';
     const secrets =
       typeof options.secrets === 'function' ? await options.secrets() : options.secrets;
+    const url = typeof options.url === 'function' ? await options.url() : options.url;
     const { id } = webhookSchemes.verify({
       scheme,
       body: request.rawBody,
@@ -76,6 +84,7 @@ class WebhookGate {
       secrets,
       ...(options.endpointId === undefined ? {} : { endpointId: options.endpointId }),
       ...(options.toleranceMs === undefined ? {} : { toleranceMs: options.toleranceMs }),
+      ...(url === undefined ? {} : { url }),
     });
     const ids = options.ids === false ? undefined : (options.ids ?? this._pod());
     if (id === undefined || ids === undefined) {

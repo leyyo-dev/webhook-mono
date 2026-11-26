@@ -36,7 +36,7 @@
 Receives webhooks on routes of `@leyyo/server`: `@VerifyWebhook` checks the signature of a call
 over its raw body before anything else reads it, and runs each message once. It knows the
 [Standard Webhooks](https://www.standardwebhooks.com) spec (Svix, Resend, Clerk, `@leyyo/webhook`)
-and the schemes of Stripe, GitHub, Slack and Shopify, through `webhookSchemes` of
+and the schemes of Stripe, GitHub, Slack, Shopify and Upstash QStash, through `webhookSchemes` of
 `@leyyo/webhook-signature`.
 
 ## Install
@@ -84,15 +84,16 @@ class HooksApi {
 
 ## Options
 
-| Option        | Default                          | Meaning                                                                    |
-| ------------- | -------------------------------- | -------------------------------------------------------------------------- |
-| `scheme`      | `'standard'`                     | `standard`, `stripe`, `github`, `slack` or `shopify`                       |
-| `secrets`     | required                         | a list, or a function that reads them                                      |
-| `endpointId`  |                                  | the endpoint id of `standard` with a public key (`v2a`)                    |
-| `toleranceMs` | `300000` (5 minutes)             | how far a signed timestamp may be from now (`standard`, `stripe`, `slack`) |
-| `ids`         | a memory store of the pod        | where handled ids are kept; `false` runs every call                        |
-| `keepMs`      | `WEBHOOK_KEEP_MS` (24 hours)     | how long a handled id is kept                                              |
-| `runningMs`   | `WEBHOOK_RUNNING_MS` (5 minutes) | how long a running call holds its id; a repeat after it runs again         |
+| Option        | Default                          | Meaning                                                                                                                                         |
+| ------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scheme`      | `'standard'`                     | `standard`, `stripe`, `github`, `slack`, `shopify` or `qstash`                                                                                  |
+| `secrets`     | required                         | a list, or a function that reads them                                                                                                           |
+| `endpointId`  |                                  | the endpoint id of `standard` with a public key (`v2a`)                                                                                         |
+| `toleranceMs` | `300000` (5 minutes)             | how far a signed timestamp may be from now (`standard`, `stripe`, `slack`; the `exp` and `nbf` of `qstash`)                                     |
+| `url`         |                                  | the public address QStash calls, a text or a function read on every call; the `sub` claim of `qstash` must equal it (not checked when left out) |
+| `ids`         | a memory store of the pod        | where handled ids are kept; `false` runs every call                                                                                             |
+| `keepMs`      | `WEBHOOK_KEEP_MS` (24 hours)     | how long a handled id is kept                                                                                                                   |
+| `runningMs`   | `WEBHOOK_RUNNING_MS` (5 minutes) | how long a running call holds its id; a repeat after it runs again                                                                              |
 
 Options without `secrets` are a developer error, `leyyo.webhook.receiver.no-secrets`; another
 scheme is `leyyo.webhook.receiver.unknown-scheme`. Both stop the start, where the decorator is
