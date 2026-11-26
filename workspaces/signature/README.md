@@ -135,26 +135,30 @@ webhookSignature.publicKeyOf(secretKey); // whpk_...
 import { webhookSchemes } from '@leyyo/webhook-signature';
 
 const { id, timestampS } = webhookSchemes.verify({
-  scheme: 'stripe', // 'standard' | 'stripe' | 'github' | 'slack' | 'shopify'
+  scheme: 'stripe', // 'standard' | 'stripe' | 'github' | 'slack' | 'shopify' | 'qstash'
   body: rawBody,
   headers: req.headers,
   secrets: [process.env.STRIPE_WEBHOOK_SECRET], // as the provider shows it, used as text
 });
 ```
 
-| Scheme     | Header                                                     | Signed content          | Id                     |
-| ---------- | ---------------------------------------------------------- | ----------------------- | ---------------------- |
-| `standard` | `webhook-signature`                                        | see "Receiving"         | `webhook-id`           |
-| `stripe`   | `Stripe-Signature: t=<s>,v1=<hex>`                         | `{t}.{body}`            | none (in the body)     |
-| `github`   | `X-Hub-Signature-256: sha256=<hex>`                        | the body                | `X-GitHub-Delivery`    |
-| `slack`    | `X-Slack-Signature: v0=<hex>`, `X-Slack-Request-Timestamp` | `v0:{timestamp}:{body}` | none                   |
-| `shopify`  | `X-Shopify-Hmac-Sha256: <base64>`                          | the body                | `X-Shopify-Webhook-Id` |
+| Scheme     | Header                                                                       | Signed content                                      | Id                     |
+| ---------- | ---------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------- |
+| `standard` | `webhook-signature`                                                          | see "Receiving"                                     | `webhook-id`           |
+| `stripe`   | `Stripe-Signature: t=<s>,v1=<hex>`                                           | `{t}.{body}`                                        | none (in the body)     |
+| `github`   | `X-Hub-Signature-256: sha256=<hex>`                                          | the body                                            | `X-GitHub-Delivery`    |
+| `slack`    | `X-Slack-Signature: v0=<hex>`, `X-Slack-Request-Timestamp`                   | `v0:{timestamp}:{body}`                             | none                   |
+| `shopify`  | `X-Shopify-Hmac-Sha256: <base64>`                                            | the body                                            | `X-Shopify-Webhook-Id` |
+| `qstash`   | `Upstash-Signature`: a JWT (HS256) under the current or the next signing key | its `body` claim: the base64url SHA-256 of the body | `Upstash-Message-Id`   |
 
 - Each is an HMAC-SHA256 compared in constant time; any of the secrets may match, and any `v1` of
   Stripe's header. The errors are those of "Receiving" (all 401).
 - Stripe and Slack sign a timestamp, checked against `toleranceMs` (5 minutes by default); GitHub
   and Shopify sign none, so only their id keeps a replay out (`@VerifyWebhook` of
   `@leyyo/webhook-receiver`).
+- `qstash` checks `iss` (`Upstash`), `exp` and `nbf` within the tolerance, and `sub` against `url`
+  of the input (the address QStash called) when it is given; the secrets are the current and the
+  next signing key (`sig_...`).
 - No secret is `leyyo.webhook.no-secret`, another scheme `leyyo.webhook.unknown-scheme`.
 
 ## HMAC helpers

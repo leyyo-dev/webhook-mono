@@ -4,7 +4,8 @@
     "stripe": "Stripe",
     "github": "GitHub",
     "slack": "Slack",
-    "shopify": "Shopify"
+    "shopify": "Shopify",
+    "qstash": "Upstash QStash"
   },
   "leyyo.webhook.signature.error": {
     "WebhookHeaderAbsentError": "Webhook header {{header}} is absent",

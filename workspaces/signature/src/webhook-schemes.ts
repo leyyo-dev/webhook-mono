@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { DeveloperError } from '@leyyo/core';
 import { WebhookSignatureInvalidError } from './errors/webhook-signature-invalid.error.ts';
 import { WebhookTimestampStaleError } from './errors/webhook-timestamp-stale.error.ts';
@@ -33,6 +34,11 @@ export interface WebhookSchemeInput {
   readonly secrets: readonly string[];
   /** The id of the endpoint, for `standard` with a public key (`v2a`); see `webhookSignature`. */
   readonly endpointId?: string;
+  /**
+   * The address the sender called, for `qstash`: the `sub` claim of its signature must equal it,
+   * so a message meant for another address is refused. Not checked when left out.
+   */
+  readonly url?: string;
   /**
    * How far a signed timestamp may be from now, either way; `WEBHOOK_TOLERANCE_MS` (5 minutes) by
    * default. Only `standard`, `stripe` and `slack` sign a timestamp.
@@ -98,13 +104,15 @@ class WebhookSchemesImpl implements WebhookSchemes {
           encoding: 'base64',
           idHeader: 'X-Shopify-Webhook-Id',
         });
+      case 'qstash':
+        return this._qstash(input);
       default:
         throw new DeveloperError(
           'leyyo.webhook.unknown-scheme',
           `There is no webhook scheme ${String(input.scheme)}`,
           {
             scheme: input.scheme,
-            fix: "One of 'standard', 'stripe', 'github', 'slack', 'shopify'.",
+            fix: "One of 'standard', 'stripe', 'github', 'slack', 'shopify', 'qstash'.",
           },
         );
     }
@@ -148,6 +156,68 @@ class WebhookSchemesImpl implements WebhookSchemes {
     const given = signature.startsWith(prefix) ? [signature.slice(prefix.length)] : [];
     this._match(secrets, given, (s) => webhookHmac.hmac('sha256', s, input.body, encoding));
     const id = webhookHeaderReader.find(input.headers, idHeader);
+    return id === undefined ? {} : { id };
+  }
+
+  /**
+   * `Upstash-Signature`: a JWT (HS256) under the current or the next signing key, with `iss`
+   * `Upstash`, `sub` the address called (checked against `url` when given), `exp` and `nbf` within
+   * the tolerance, and `body` the base64url SHA-256 of the body. Its id is `Upstash-Message-Id`.
+   * @see https://upstash.com/docs/qstash/howto/signature
+   */
+  private _qstash(input: WebhookSchemeInput): VerifiedSchemeWebhook {
+    const secrets = this._secretsOf(input);
+    const token = webhookHeaderReader.get(input.headers, 'Upstash-Signature');
+    const parts = token.split('.');
+    const [head, payload, signature] = parts;
+    if (
+      parts.length !== 3 ||
+      head === undefined ||
+      payload === undefined ||
+      signature === undefined
+    ) {
+      throw new WebhookSignatureInvalidError();
+    }
+    this._match(secrets, [signature], (s) =>
+      webhookHmac
+        .hmac('sha256', s, `${head}.${payload}`, 'base64')
+        .replace(/=+$/, '')
+        .replaceAll('+', '-')
+        .replaceAll('/', '_'),
+    );
+    let claims: Record<string, unknown>;
+    try {
+      claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      throw new WebhookSignatureInvalidError();
+    }
+    const toleranceS = (input.toleranceMs ?? WEBHOOK_TOLERANCE_MS) / 1000;
+    const nowS = (input.nowMs ?? Date.now()) / 1000;
+    const exp = claims['exp'];
+    const nbf = claims['nbf'];
+    if (
+      typeof exp !== 'number' ||
+      nowS > exp + toleranceS ||
+      (typeof nbf === 'number' && nowS < nbf - toleranceS)
+    ) {
+      throw new WebhookTimestampStaleError({ timestamp: exp, toleranceMs: toleranceS * 1000 });
+    }
+    const digest = createHash('sha256')
+      .update(typeof input.body === 'string' ? Buffer.from(input.body, 'utf8') : input.body)
+      .digest('base64url');
+    const claimed =
+      typeof claims['body'] === 'string' ? claims['body'].replace(/=+$/, '') : undefined;
+    if (
+      claims['iss'] !== 'Upstash' ||
+      (input.url !== undefined && claims['sub'] !== input.url) ||
+      !webhookHmac.isEqual(digest, claimed)
+    ) {
+      throw new WebhookSignatureInvalidError();
+    }
+    const id = webhookHeaderReader.find(input.headers, 'Upstash-Message-Id');
     return id === undefined ? {} : { id };
   }
 

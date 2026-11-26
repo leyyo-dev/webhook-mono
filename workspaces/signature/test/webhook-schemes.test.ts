@@ -1,6 +1,6 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { DeveloperError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import {
@@ -167,5 +167,76 @@ describe('provider schemes', () => {
       }),
     ) as DeveloperError;
     assert.equal(unknown.code, 'leyyo.webhook.unknown-scheme');
+  });
+});
+
+describe('qstash', () => {
+  const CURRENT = 'sig_7kYjw48mhY7kAjqNGcy6cr29RJ6r';
+  const NEXT = 'sig_5ZB6DVzB1wjE8S6rZ7eenA8Pdnhs';
+  const URL = 'https://velo.example/leyyo/queue/qstash/emails.send-welcome';
+
+  /** A JWT as QStash signs it, with the key and the claims given. */
+  const tokenOf = (key: string, claims: Record<string, unknown>): string => {
+    const head = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
+    const signature = createHmac('sha256', key).update(`${head}.${payload}`).digest('base64url');
+    return `${head}.${payload}.${signature}`;
+  };
+  const claimsOf = (
+    body: string,
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    iss: 'Upstash',
+    sub: URL,
+    iat: NOW_S,
+    nbf: NOW_S,
+    exp: NOW_S + 300,
+    jti: 'jwt_1',
+    body: `${createHash('sha256').update(body).digest('base64url')}=`,
+    ...extra,
+  });
+
+  test('[webhook-t130] a JWT under the current or the next key passes; its id is Upstash-Message-Id', () => {
+    for (const key of [CURRENT, NEXT]) {
+      const verified = webhookSchemes.verify({
+        scheme: 'qstash',
+        body: BODY,
+        headers: {
+          'Upstash-Signature': tokenOf(key, claimsOf(BODY)),
+          'Upstash-Message-Id': 'msg_1',
+        },
+        secrets: [CURRENT, NEXT],
+        url: URL,
+        nowMs: NOW_MS,
+      });
+      assert.deepEqual(verified, { id: 'msg_1' });
+    }
+  });
+
+  test('[webhook-t131] another body, address, issuer, key or an expired token is refused', () => {
+    const input = {
+      scheme: 'qstash' as const,
+      body: BODY,
+      secrets: [CURRENT, NEXT],
+      url: URL,
+      nowMs: NOW_MS,
+    };
+    const cases: [string, Record<string, unknown>][] = [
+      [CURRENT, claimsOf('{"other":1}')],
+      [CURRENT, claimsOf(BODY, { sub: 'https://velo.example/other' })],
+      [CURRENT, claimsOf(BODY, { iss: 'Someone' })],
+      ['sig_other', claimsOf(BODY)],
+      [CURRENT, claimsOf(BODY, { exp: NOW_S - 600 })],
+    ];
+    for (const [key, claims] of cases) {
+      const error = testTool.errorOf(() =>
+        webhookSchemes.verify({ ...input, headers: { 'Upstash-Signature': tokenOf(key, claims) } }),
+      );
+      assert.ok(
+        error instanceof WebhookSignatureInvalidError ||
+          error instanceof WebhookTimestampStaleError,
+        JSON.stringify(claims),
+      );
+    }
   });
 });
