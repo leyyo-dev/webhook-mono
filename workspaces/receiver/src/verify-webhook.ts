@@ -1,18 +1,20 @@
 import { defineInterceptor, DeveloperError, type HandlerContext } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
 import {
+  WebhookSchemeItems,
   WebhookSignatureInvalidError,
   webhookSchemes,
   type WebhookScheme,
 } from '@leyyo/webhook-signature';
+import { FQN } from './namespace.ts';
 import { WebhookInProgressError } from './errors/webhook-in-progress.error.ts';
 import { memoryWebhookIdStore, type WebhookIdStore } from './webhook-id-store.ts';
 
 /** How long a handled id is kept by default: 24 hours, longer than the retries of the senders. */
 export const WEBHOOK_KEEP_MS = 86_400_000;
 
-/** How long a call holds its id while it runs, at most: 5 minutes. */
-const RUNNING_MS = 300_000;
+/** How long a call holds its id while it runs, at most, by default: 5 minutes. */
+export const WEBHOOK_RUNNING_MS = 300_000;
 
 /** The secrets of a route: a list, or a function that reads them (from config) on every call. */
 export type WebhookSecrets =
@@ -40,6 +42,12 @@ export interface VerifyWebhookOptions {
   readonly ids?: WebhookIdStore | false;
   /** How long a handled id is kept; `WEBHOOK_KEEP_MS` (24 hours) by default. */
   readonly keepMs?: number;
+  /**
+   * How long a call holds its id while its handler runs, at most; `WEBHOOK_RUNNING_MS` (5 minutes)
+   * by default. A repeat after it runs the handler again, so give a handler that may take longer
+   * a longer time (a pod that dies frees its ids only after it).
+   */
+  readonly runningMs?: number;
 }
 
 /** The work of `@VerifyWebhook`: the signature first, then the message once. */
@@ -82,7 +90,7 @@ class WebhookGate {
     options: VerifyWebhookOptions,
     call: () => Promise<unknown>,
   ): Promise<unknown> {
-    const state = await ids.claim(key, RUNNING_MS);
+    const state = await ids.claim(key, options.runningMs ?? WEBHOOK_RUNNING_MS);
     if (state === 'done') {
       // Handled already: the sender did not see the answer; it gets one, the handler runs once.
       return undefined;
@@ -111,10 +119,11 @@ class WebhookGate {
 const webhookGate = new WebhookGate();
 
 const def = defineInterceptor<VerifyWebhookOptions>({
-  fqn: 'leyyo.webhook.VerifyWebhook',
+  fqn: FQN.of('VerifyWebhook'),
   contexts: ['http'],
-  // The signature is the call's credential: the route needs no other security.
-  tags: ['security'],
+  // The signature is the call's credential: the route needs no other security, and no security
+  // layer either (`secures-itself`: no `leyyo.core.security.none` for it, common-1378).
+  tags: ['security', 'secures-itself'],
   // Around the checks and the input pipeline: nothing reads a call before its signature holds.
   wraps: 'call',
   validate: (options) => {
@@ -128,6 +137,14 @@ const def = defineInterceptor<VerifyWebhookOptions>({
           hint: 'The signature of a webhook is checked with the secrets the sender signs with.',
           fix: '@VerifyWebhook({ secrets: () => [config.get(HooksConfig).secret] })',
         },
+      );
+    }
+    const scheme: unknown = given?.scheme;
+    if (scheme !== undefined && !(WebhookSchemeItems as readonly unknown[]).includes(scheme)) {
+      throw new DeveloperError(
+        'leyyo.webhook.receiver.unknown-scheme',
+        `@VerifyWebhook(...) has no scheme ${JSON.stringify(scheme)}`,
+        { scheme, fix: `One of ${WebhookSchemeItems.join(', ')}, or none for 'standard'.` },
       );
     }
   },

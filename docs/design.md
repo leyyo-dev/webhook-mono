@@ -223,7 +223,7 @@ metadata service, the cluster's services, localhost.
   no id: their handlers dedupe by the event id themselves.
 - The provider schemes live in `webhookSchemes` of `@leyyo/webhook-signature`, on
   `webhookHmac`. leyyo/payment-mono's drivers keep their own checks (their schemes carry more:
-  PayPal's certificate, Adyen's HMAC over fields); they use `webhookHmac` for the parts.
+  PayPal's verification API, Adyen's HMAC over fields); they use `webhookHmac` for the parts.
 
 ## 10. Management routes
 

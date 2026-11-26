@@ -206,10 +206,14 @@ describe('@VerifyWebhook', () => {
     assert.equal(await store.claim('short', 60_000), 'claimed');
   });
 
-  test('[webhook-t127] options without secrets are a developer error', () => {
+  test('[webhook-t127] options without secrets, or with another scheme, are developer errors', () => {
     const error = testTool.errorOf(() =>
       VerifyWebhook({} as unknown as Parameters<typeof VerifyWebhook>[0]),
     ) as DeveloperError;
     assert.equal(error.code, 'leyyo.webhook.receiver.no-secrets');
+    const scheme = testTool.errorOf(() =>
+      VerifyWebhook({ scheme: 'paypal' as 'github', secrets: ['s'] }),
+    ) as DeveloperError;
+    assert.equal(scheme.code, 'leyyo.webhook.receiver.unknown-scheme');
   });
 });

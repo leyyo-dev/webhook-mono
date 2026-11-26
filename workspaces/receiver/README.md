@@ -75,35 +75,40 @@ class HooksApi {
   HTTP, or multipart) is refused the same way.
 - `secrets` is a list, or a function read on every call, so a secret from config changes without a
   restart. Give two during a rotation; any of them may match.
-- It is the route's security (tag `security`): the route needs no other. On an application that
+- It is the route's security (tags `security` and `secures-itself`): the route needs no other, and
+  an application without a security provider gets no `leyyo.core.security.none` for it
+  (`@leyyo/core` 2.0.102 or later). On an application that
   secures every route, put `@Public()` of `@leyyo/security` next to it.
 - The route returns nothing (`@Output('undefined')`): a repeat of a handled message answers
   without a body.
 
 ## Options
 
-| Option        | Default                      | Meaning                                                                    |
-| ------------- | ---------------------------- | -------------------------------------------------------------------------- |
-| `scheme`      | `'standard'`                 | `standard`, `stripe`, `github`, `slack` or `shopify`                       |
-| `secrets`     | required                     | a list, or a function that reads them                                      |
-| `endpointId`  |                              | the endpoint id of `standard` with a public key (`v2a`)                    |
-| `toleranceMs` | `300000` (5 minutes)         | how far a signed timestamp may be from now (`standard`, `stripe`, `slack`) |
-| `ids`         | a memory store of the pod    | where handled ids are kept; `false` runs every call                        |
-| `keepMs`      | `WEBHOOK_KEEP_MS` (24 hours) | how long a handled id is kept                                              |
+| Option        | Default                          | Meaning                                                                    |
+| ------------- | -------------------------------- | -------------------------------------------------------------------------- |
+| `scheme`      | `'standard'`                     | `standard`, `stripe`, `github`, `slack` or `shopify`                       |
+| `secrets`     | required                         | a list, or a function that reads them                                      |
+| `endpointId`  |                                  | the endpoint id of `standard` with a public key (`v2a`)                    |
+| `toleranceMs` | `300000` (5 minutes)             | how far a signed timestamp may be from now (`standard`, `stripe`, `slack`) |
+| `ids`         | a memory store of the pod        | where handled ids are kept; `false` runs every call                        |
+| `keepMs`      | `WEBHOOK_KEEP_MS` (24 hours)     | how long a handled id is kept                                              |
+| `runningMs`   | `WEBHOOK_RUNNING_MS` (5 minutes) | how long a running call holds its id; a repeat after it runs again         |
 
-Options without `secrets` are a developer error, `leyyo.webhook.receiver.no-secrets`.
+Options without `secrets` are a developer error, `leyyo.webhook.receiver.no-secrets`; another
+scheme is `leyyo.webhook.receiver.unknown-scheme`. Both stop the start, where the decorator is
+written.
 
 ## Once per message
 
 With an id in the call (`webhook-id`, `X-GitHub-Delivery`, `X-Shopify-Webhook-Id`) a message runs
 once:
 
-| The id is        | The call                                                               |
-| ---------------- | ---------------------------------------------------------------------- |
-| new              | is claimed (5 minutes at most), runs, and is kept as done for `keepMs` |
-| done             | answers without running the handler, so the sender stops retrying      |
-| running          | answers 409 `WebhookInProgressError`, so the sender tries again later  |
-| failed last time | the failed handler freed it: the next try of the sender runs it        |
+| The id is        | The call                                                                 |
+| ---------------- | ------------------------------------------------------------------------ |
+| new              | is claimed (`runningMs` at most), runs, and is kept as done for `keepMs` |
+| done             | answers without running the handler, so the sender stops retrying        |
+| running          | answers 409 `WebhookInProgressError`, so the sender tries again later    |
+| failed last time | the failed handler freed it: the next try of the sender runs it          |
 
 - The key is the scheme, the path of the call and the id, so routes do not share ids.
 - The memory store (`memoryWebhookIdStore()`) serves one pod and keeps at most 100,000 ids. With
@@ -118,4 +123,4 @@ once:
 | ------------------------ | ------ | --------------------------------------- |
 | `WebhookInProgressError` | 409    | the same message is still being handled |
 
-FQNs start with `leyyo.webhook.receiver.`; the decorator is `leyyo.webhook.VerifyWebhook`.
+FQNs start with `leyyo.webhook.receiver.`; the decorator is `leyyo.webhook.receiver.VerifyWebhook`.
