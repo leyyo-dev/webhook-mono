@@ -134,15 +134,20 @@ describe('memory', () => {
     });
     await store.addMessage(
       { id: 'msg-1', owner: 'org-1', type: 'a.b', body: '{}', createdAt: at(0) },
-      [delivery('d-1', 1), delivery('d-2', 2), delivery('d-3', 3)],
+      [delivery('d-1', 1), delivery('d-2', 2), delivery('d-3', 3), delivery('d-4', 4)],
     );
-    // Another pod changes d-1 between the read and the claim of this one.
+    // Another pod claims d-1 between the read and the claim of this one: its `availableAt` moves to
+    // that pod's lease end, so it leaves the query of due deliveries.
     const proto = Object.getPrototypeOf((await memory()).collection('webhook_deliveries')) as {
       replace: (this: unknown, key: string, ...rest: unknown[]) => Promise<unknown>;
     };
     const replace = proto.replace;
+    let isTaken = false;
     proto.replace = async function (this: unknown, key: string, ...rest: unknown[]) {
-      if (key === 'd-1') {
+      if (key === 'd-1' && !isTaken) {
+        isTaken = true;
+        const [value] = rest as [Record<string, unknown>];
+        await replace.call(this, key, { ...value, claimedBy: 'p2' });
         throw new DocumentChangedError({ key });
       }
       return replace.call(this, key, ...rest);
@@ -154,10 +159,12 @@ describe('memory', () => {
         owner: 'p1',
         until: new Date(at(70)),
       });
+      // d-3 is not skipped for d-1, which left the query.
       assert.deepEqual(
         claimed.map((d) => d.id),
         ['d-2', 'd-3'],
       );
+      assert.equal((await store.findDelivery('d-1'))?.claimedBy, 'p2');
     } finally {
       proto.replace = replace;
     }

@@ -285,27 +285,28 @@ class DocumentWebhookStore implements WebhookStore {
     const deliveries = this._ready().deliveries;
     const limit = Math.max(0, options.limit);
     const claimed: WebhookDeliveryRecord[] = [];
-    // A delivery another pod took between the read and the claim is skipped; the batch is filled
-    // with the next ones, a few reads at most. Claimed ones leave the query, skipped ones stay.
-    let skipped = 0;
+    // A delivery another pod took between the read and the claim is skipped, and the batch is
+    // filled with the next ones, a few reads at most. Each read starts from the top again and
+    // drops what this claim tried already: a lost delivery may leave the query (its `availableAt`
+    // moved to the other pod's lease) or stay in it, so an offset would skip due ones.
+    const tried = new Set<string>();
     for (let read = 0; read < CLAIM_READS && claimed.length < limit; read++) {
       const asked = limit - claimed.length;
       const due = await deliveries.find({
         where: [{ path: 'availableAt', op: 'lte', values: [options.now.toISOString()] }],
         orderBy: [{ path: 'availableAt', direction: 'asc' }],
-        limit: asked,
-        offset: skipped,
+        limit: asked + tried.size,
         isConsistent: true,
       });
-      for (const found of due) {
+      const fresh = due.filter((found) => !tried.has(found.key)).slice(0, asked);
+      for (const found of fresh) {
+        tried.add(found.key);
         const taken = await this._claim(found, options);
-        if (taken === undefined) {
-          skipped++;
-        } else {
+        if (taken !== undefined) {
           claimed.push(taken);
         }
       }
-      if (due.length < asked) {
+      if (fresh.length < asked) {
         break;
       }
     }
