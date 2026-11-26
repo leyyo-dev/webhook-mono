@@ -3,7 +3,10 @@
 Designed on 2026-11-26. Built on 2026-11-26: `@leyyo/webhook-signature` (section 3), the address
 guard of `@leyyo/http` (`addressGuard`, section 7), `@leyyo/webhook` (sections 4 to 8 and 11;
 what changed while it was built is noted where it happened), and the stores `@leyyo/webhook-sql`
-and `@leyyo/webhook-document` (their READMEs say how they work). Left: webhook-4 and webhook-5 in
+and `@leyyo/webhook-document` (their READMEs say how they work), and the routes `@leyyo/webhook-http`
+with `@leyyo/webhook-types` (section 10; the application declares the controller with its own
+security, `WebhookController({ ownerOf })`, and the literal lists moved from `@leyyo/webhook` to
+the types package, which the base re-exports). Left: webhook-5 in
 leyyo/common-mono `docs/todo.md`. The decisions of section 12 were taken on 2026-11-26 (the user:
 the recommendations as written).
 
@@ -200,12 +203,16 @@ metadata service, the cluster's services, localhost.
 - A driver with its own scheme (Stripe, PayPal, Twilio, GitHub, ...) keeps its check and uses
   `webhookHmac` for the parts.
 
-## 10. Management routes (later)
+## 10. Management routes
 
-`@leyyo/webhook-http`: the endpoints (list, create, read, update, pause, resume, disable, remove,
-rotate the secret, send a test message), the messages and deliveries of an endpoint with their
-attempts, and replay; lists by `g:pag`. The owner comes from the call and is checked by the
-service's security (`@leyyo/security`), never from the body. The screens are not leyyo's business.
+`@leyyo/webhook-http` (built 2026-11-26): the endpoints (list, create, read, update, pause, resume,
+disable, remove, rotate the secret, send a test message), the messages and deliveries of an
+endpoint with their attempts, and replay; lists by `g:pag`. The owner comes from the call
+(`ownerOf` of `WebhookController`, required), never from the body, and a record of another owner
+answers 404. The application declares the controller with its own `@Controller()`, security and
+FQN, like `EntityController`; the routes of a class in Leyyo's FQN scope would skip the check of
+unsecured routes, which these must not. The shapes are in `@leyyo/webhook-types`; `send-test`
+emits with `endpointIds` of `webhooks.emit`, added for it. The screens are not leyyo's business.
 
 ## 11. Testing
 

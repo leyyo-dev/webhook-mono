@@ -1,0 +1,92 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                           ░██       ░██                           ░██
+                           ░██       ░██                           ░██
+░██    ░██    ░██ ░███████ ░████████ ░████████  ░███████  ░███████ ░██    ░██
+░██    ░██    ░██░██    ░██░██    ░██░██    ░██░██    ░██░██    ░██░██   ░██
+ ░██  ░████  ░██ ░█████████░██    ░██░██    ░██░██    ░██░██    ░██░███████
+  ░██░██ ░██░██  ░██       ░███   ░██░██    ░██░██    ░██░██    ░██░██   ░██
+   ░███   ░███    ░███████ ░██░█████ ░██    ░██ ░███████  ░███████ ░██    ░██
+
+░██         ░██      ░██
+░██         ░██      ░██
+░████████░████████░████████░████████
+░██    ░██  ░██      ░██   ░██    ░██
+░██    ░██  ░██      ░██   ░██    ░██
+░██    ░██  ░██      ░██   ░███   ░██
+░██    ░██   ░████    ░████░██░█████
+                           ░██
+                           ░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 webhook
+🟩 http
+🟩 routes
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/webhook-http
+
+The management routes of `@leyyo/webhook` as a contract of `@leyyo/common-http`: the owner of a
+call manages its endpoints, their secrets, pauses and test calls, and reads its messages, their
+deliveries and attempts, and replays them. The shapes are those of `@leyyo/webhook-types`, which a
+front end installs.
+
+## Setup
+
+The application declares the controller, with its own security and FQN, so the routes are its
+own and say who may call them:
+
+```ts
+import { asl, AUTH_CLAIMS } from '@leyyo/core';
+import { Controller } from '@leyyo/server';
+import { Authenticate } from '@leyyo/security';
+import { WebhookController } from '@leyyo/webhook-http';
+
+@Controller()
+@Authenticate()
+export class HooksController extends WebhookController({
+  ownerOf: () => asl.find(AUTH_CLAIMS)?.['org'] as string | undefined,
+}) {}
+```
+
+- `ownerOf` is required: every route acts for the owner it gives (a tenant, an app, a user), never
+  for one named in the body. `undefined` answers 401.
+- A record of another owner answers 404 (`WebhookRecordNotFoundError`), so its existence does not
+  leak.
+- `testType` names the event type of `send-test` (`webhooks.test-sent` by default).
+
+## Routes
+
+Below the service's context path, at `/webhooks` (`WebhookApi`):
+
+| Method   | Path                                   | Does                                                            |
+| -------- | -------------------------------------- | --------------------------------------------------------------- |
+| `GET`    | `/endpoints?limit&offset`              | the endpoints of the owner, the oldest first                    |
+| `POST`   | `/endpoints`                           | registers one; 201 with its secret, shown only here             |
+| `GET`    | `/endpoints/:endpointId`               | one endpoint, never its secret                                  |
+| `PATCH`  | `/endpoints/:endpointId`               | changes `url`, `types` or `description` (`null` clears it)      |
+| `DELETE` | `/endpoints/:endpointId`               | removes it; 204; its waiting deliveries die                     |
+| `POST`   | `/endpoints/:endpointId/pause`         | `{ ms }` or until resumed                                       |
+| `POST`   | `/endpoints/:endpointId/resume`        | active again, its failures forgotten                            |
+| `POST`   | `/endpoints/:endpointId/disable`       | disabled by its owner                                           |
+| `POST`   | `/endpoints/:endpointId/rotate-secret` | a new secret, shown only here; the old one signs for a day      |
+| `POST`   | `/endpoints/:endpointId/send-test`     | 202; a test message to it alone, whatever its types             |
+| `GET`    | `/endpoints/:endpointId/deliveries`    | its deliveries, the latest first; `?status=dead`                |
+| `GET`    | `/messages/:messageId`                 | one message, with its body as it was sent                       |
+| `GET`    | `/messages/:messageId/deliveries`      | its deliveries                                                  |
+| `POST`   | `/messages/:messageId/replay`          | 202; again with its `webhook-id`, `{ endpointId }` for one      |
+| `GET`    | `/deliveries/:deliveryId`              | one delivery                                                    |
+| `GET`    | `/deliveries/:deliveryId/attempts`     | its tries still kept: status, duration, the start of the answer |
+
+Lists answer `{ items, pagination }` and take `limit` (1 to 100) and `offset`, corrected rather
+than refused. Wrong input (a URL the rules refuse, an event type that is not valid) is 400.
+
+Another service calls the routes with `@Remote`, extending `WebhookApi`.

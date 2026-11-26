@@ -1,32 +1,14 @@
-import type { DeliveryStatus } from './delivery-status.ts';
-import type { DisableReason } from './disable-reason.ts';
-import type { EndpointStatus } from './endpoint-status.ts';
+import type {
+  DeliveryStatus,
+  DisableReason,
+  EndpointStatus,
+  WebhookAttempt,
+  WebhookDelivery,
+  WebhookEndpoint,
+  WebhookMessage,
+} from '@leyyo/webhook-types';
 
-/** An endpoint as callers see it: everything but its secrets. */
-export interface WebhookEndpoint {
-  /** `ep_` and a UUID. */
-  readonly id: string;
-  /** Whoever owns the endpoint (a tenant, an app, a user); `emit` reaches only its endpoints. */
-  readonly owner: string;
-  /** Where the deliveries go; it may hold a token of the receiver in its path or query. */
-  readonly url: string;
-  /** The event types it gets: a type, `<domain>.*` or `*`. */
-  readonly types: readonly string[];
-  readonly status: EndpointStatus;
-  /** Until when a pause lasts, ISO 8601 in UTC; a pause without it lasts until `resume`. */
-  readonly pausedUntil?: string;
-  /** Why it is disabled; only while `status` is `disabled`. */
-  readonly disabledReason?: DisableReason;
-  /** Dead deliveries in a row; a success sets it back to 0. */
-  readonly failureStreak: number;
-  /** Since when it fails without a success, ISO 8601 in UTC. */
-  readonly failingSince?: string;
-  readonly description?: string;
-  /** ISO 8601 in UTC. */
-  readonly createdAt: string;
-  /** ISO 8601 in UTC. */
-  readonly updatedAt: string;
-}
+export type { WebhookEndpoint } from '@leyyo/webhook-types';
 
 /** An endpoint as a store keeps it: with its secrets, protected by `@leyyo/protect`. */
 export interface WebhookEndpointRecord extends WebhookEndpoint {
@@ -56,62 +38,19 @@ export interface EndpointPatch {
   readonly updatedAt: string;
 }
 
-/** A message: one event of an owner, sent to each of its endpoints that take its type. */
-export interface WebhookMessageRecord {
-  /** `msg_` and a UUID; the `webhook-id` of every call, the same on every try and replay. */
-  readonly id: string;
-  readonly owner: string;
-  readonly type: string;
-  /** The body exactly as it is sent: `{ "type", "timestamp", "data" }` as JSON. */
-  readonly body: string;
-  /** The key it was emitted with; a second `emit` with it adds nothing. */
-  readonly key?: string;
-  /** ISO 8601 in UTC. */
-  readonly createdAt: string;
-}
+/** A message as a store keeps it: as callers see it. */
+export type WebhookMessageRecord = WebhookMessage;
 
-/** A message on its way to one endpoint. */
-export interface WebhookDeliveryRecord {
-  /** `dlv_` and a UUID. */
-  readonly id: string;
-  readonly messageId: string;
-  readonly endpointId: string;
-  readonly owner: string;
-  readonly status: DeliveryStatus;
-  /** The tries so far; 0 before the first. */
-  readonly attempt: number;
-  /** When it is due, ISO 8601 in UTC; only while `pending` or `failed`. */
-  readonly nextAt?: string;
+/** A delivery as a store keeps it: what callers see, and the claim of the pod that sends it. */
+export interface WebhookDeliveryRecord extends WebhookDelivery {
   /** The pod that sends it now; set with `claimedUntil`. */
   readonly claimedBy?: string;
   /** Until when the claim holds, ISO 8601 in UTC; a claim that passed holds nothing. */
   readonly claimedUntil?: string;
-  /** The HTTP status of the last try, when the receiver answered. */
-  readonly lastStatus?: number;
-  /** What went wrong in the last try, when it failed. */
-  readonly lastError?: string;
-  /** When it succeeded or died, ISO 8601 in UTC. */
-  readonly doneAt?: string;
-  /** ISO 8601 in UTC. */
-  readonly createdAt: string;
 }
 
-/** One try of a delivery, kept for `attemptTtlMs`. */
-export interface WebhookAttemptRecord {
-  readonly deliveryId: string;
-  readonly endpointId: string;
-  /** The try, 1 for the first. */
-  readonly attempt: number;
-  /** When it was sent, ISO 8601 in UTC. */
-  readonly at: string;
-  readonly durationMs: number;
-  /** The HTTP status, when the receiver answered. */
-  readonly status?: number;
-  /** What went wrong when it did not answer, or the error a status stands for. */
-  readonly error?: string;
-  /** The first 1 KiB of the answer's body, as text. */
-  readonly responseHead?: string;
-}
+/** An attempt as a store keeps it: as callers see it. */
+export type WebhookAttemptRecord = WebhookAttempt;
 
 /** What a try leaves on its delivery. */
 export interface DeliveryUpdate {

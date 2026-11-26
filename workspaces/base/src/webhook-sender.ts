@@ -14,7 +14,7 @@ import {
 } from '@leyyo/http';
 import { webhookSignature } from '@leyyo/webhook-signature';
 import type { DeliveryOutcome } from './delivery-outcome.ts';
-import type { DisableReason } from './disable-reason.ts';
+import type { DisableReason } from '@leyyo/webhook-types';
 import { endpointSecrets } from './endpoint-secrets.ts';
 import { endpointUrlTool } from './endpoint-url.tool.ts';
 import type { WebhookDeliveryEvent, WebhookEndpointEvent, WebhookHook } from './hook.ts';

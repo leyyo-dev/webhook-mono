@@ -1,4 +1,5 @@
 import { settings } from '@leyyo/core';
+import type { CreatedEndpoint, RotatedSecret } from '@leyyo/webhook-types';
 import { endpointSecrets } from './endpoint-secrets.ts';
 import { endpointUrlTool } from './endpoint-url.tool.ts';
 import { WebhookRecordNotFoundError } from './errors/webhook-record-not-found.error.ts';
@@ -28,12 +29,6 @@ export interface UpdateEndpointInput {
   readonly types?: readonly string[];
   /** `null` clears it. */
   readonly description?: string | null;
-}
-
-/** A new endpoint and its secret, shown this once. */
-export interface CreatedEndpoint {
-  readonly endpoint: WebhookEndpoint;
-  readonly secret: string;
 }
 
 /** A list of endpoints, in the shape of every list (`pag`). */
@@ -69,7 +64,7 @@ export interface WebhookEndpoints {
    * Gives the endpoint a new secret, shown only here; the previous one signs too for `rotationMs`
    * of `WebhookSettings`, so the receiver can switch without losing a call.
    */
-  rotateSecret(id: string): Promise<{ readonly secret: string }>;
+  rotateSecret(id: string): Promise<RotatedSecret>;
   /** Keeps its deliveries waiting: for `ms`, or until `resume` without it. */
   pause(id: string, options?: { readonly ms?: number }): Promise<WebhookEndpoint>;
   /** Makes it `active` again, its failures forgotten. */
@@ -123,7 +118,7 @@ class WebhookEndpointsImpl implements WebhookEndpoints {
     return this._viewOf(await this._update(await webhookStoreHolder.open(), id, patch));
   }
 
-  async rotateSecret(id: string): Promise<{ readonly secret: string }> {
+  async rotateSecret(id: string): Promise<RotatedSecret> {
     const store = await webhookStoreHolder.open();
     const found = await this._get(store, id);
     const secret = endpointSecrets.create();

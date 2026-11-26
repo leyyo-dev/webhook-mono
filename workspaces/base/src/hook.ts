@@ -1,4 +1,4 @@
-import type { DisableReason } from './disable-reason.ts';
+import type { DisableReason } from '@leyyo/webhook-types';
 
 /** An endpoint was paused or disabled by the sender, or a delivery died. */
 export interface WebhookEndpointEvent {

@@ -117,6 +117,21 @@ describe('emit', () => {
     assert.ok(list.items.every((d) => d.status === 'pending' && d.nextAt === T0.toISOString()));
   });
 
+  test('[webhook-t81] endpointIds sends only to those endpoints of the owner, whatever their filters', async () => {
+    const orders = await endpointFor(['orders.*']);
+    await endpointFor(['invoices.*']);
+    const disabled = await endpointFor(['*']);
+    await webhookEndpoints.disable(disabled.id);
+    const foreign = await endpointFor(['*'], 'org-2');
+    const emitted = await webhooks.emit({
+      ...paid(),
+      endpointIds: [orders.id, disabled.id, foreign.id, 'ep_missing'],
+    });
+    assert.equal(emitted.deliveries, 1);
+    const [delivery] = (await webhooks.listDeliveries({ messageId: emitted.messageId })).items;
+    assert.equal(delivery?.endpointId, orders.id);
+  });
+
   test('[webhook-t35] a key makes the message one of its kind for its owner', async () => {
     await endpointFor();
     const first = await webhooks.emit({ ...paid(), key: 'invoice-paid:1' });

@@ -3,9 +3,19 @@ import './literals.ts';
 
 export { WebhookSchemaConfig } from './config/webhook-schema.config.ts';
 export { DeliveryOutcomeItems, type DeliveryOutcome } from './delivery-outcome.ts';
-export { DeliveryStatusItems, type DeliveryStatus } from './delivery-status.ts';
-export { DisableReasonItems, type DisableReason } from './disable-reason.ts';
-export { EndpointStatusItems, type EndpointStatus } from './endpoint-status.ts';
+export {
+  DeliveryStatusItems,
+  DisableReasonItems,
+  EndpointStatusItems,
+  type CreatedEndpoint,
+  type DeliveryStatus,
+  type DisableReason,
+  type EndpointStatus,
+  type RotatedSecret,
+  type WebhookAttempt,
+  type WebhookDelivery,
+  type WebhookMessage,
+} from '@leyyo/webhook-types';
 export {
   WebhookBodyTooLargeError,
   WebhookRecordNotFoundError,
@@ -31,7 +41,6 @@ export type {
 } from './store.ts';
 export {
   webhookEndpoints,
-  type CreatedEndpoint,
   type CreateEndpointInput,
   type EndpointList,
   type UpdateEndpointInput,

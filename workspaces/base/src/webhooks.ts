@@ -34,6 +34,11 @@ export interface EmitInput {
   readonly data: unknown;
   /** Makes the message one of its kind: a second `emit` with the key adds nothing. */
   readonly key?: string;
+  /**
+   * Only these endpoints of the owner get it, whatever their filters (a test call); every
+   * endpoint that takes the type without it. A disabled or unknown one is left out.
+   */
+  readonly endpointIds?: readonly string[];
 }
 
 /** What `emit` did. */
@@ -163,8 +168,9 @@ class WebhooksImpl implements Webhooks {
       ...(input.key === undefined ? {} : { key: input.key }),
       createdAt: now.toISOString(),
     };
+    const only = input.endpointIds === undefined ? undefined : new Set(input.endpointIds);
     const endpoints = (await store.endpointsOf(input.owner)).filter((e) =>
-      eventTypeTool.matches(e.types, input.type),
+      only === undefined ? eventTypeTool.matches(e.types, input.type) : only.has(e.id),
     );
     const deliveries = endpoints.map((e) => this._deliveryOf(message, e.id, now));
     const outcome = await store.addMessage(message, deliveries);

@@ -24,6 +24,8 @@ Webhooks of the Leyyo platform: sending events to URLs that users register, and 
 
 Workspaces (each versions on its own):
 
+- `workspaces/types`: `@leyyo/webhook-types`, the types and literal lists shared with front ends
+  (`x-js-component`).
 - `workspaces/signature`: `@leyyo/webhook-signature`, signing and verifying webhooks by the
   Standard Webhooks spec (`x-be-component`).
 
@@ -34,6 +36,8 @@ Workspaces (each versions on its own):
   (`x-be-component`).
 - `workspaces/document`: `@leyyo/webhook-document`, the store on a store of `@leyyo/document`
   (`x-be-component`).
+- `workspaces/http`: `@leyyo/webhook-http`, the management routes as a contract of
+  `@leyyo/common-http` (`x-be-component`).
 
 The design is `docs/design.md`.
 

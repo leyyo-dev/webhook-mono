@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "package": {
+    "name": "@leyyo/webhook-types",
+    "version": "0.1.0"
+  },
+  "packages": {},
+  "versions": {},
+  "types": {
+    "leyyo.webhook.CreatedEndpoint": {
+      "fields": {
+        "endpoint": {
+          "type": "leyyo.webhook.WebhookEndpoint"
+        },
+        "secret": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.webhook.CreateEndpointRequest": {
+      "fields": {
+        "url": {
+          "type": "string"
+        },
+        "types": {
+          "type": "string[]"
+        },
+        "description": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.webhook.PauseEndpointRequest": {
+      "fields": {
+        "ms": {
+          "type": "number | undefined"
+        }
+      }
+    },
+    "leyyo.webhook.QueuedDeliveries": {
+      "fields": {
+        "messageId": {
+          "type": "string"
+        },
+        "deliveryIds": {
+          "type": "string[]"
+        }
+      }
+    },
+    "leyyo.webhook.ReplayRequest": {
+      "fields": {
+        "endpointId": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.webhook.RotatedSecret": {
+      "fields": {
+        "secret": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.webhook.UpdateEndpointRequest": {
+      "fields": {
+        "url": {
+          "type": "string | undefined"
+        },
+        "types": {
+          "type": "string[] | undefined"
+        },
+        "description": {
+          "type": "string | null | undefined"
+        }
+      }
+    },
+    "leyyo.webhook.WebhookAttempt": {
+      "fields": {
+        "deliveryId": {
+          "type": "string"
+        },
+        "endpointId": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "number"
+        },
+        "at": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "status": {
+          "type": "number | undefined"
+        },
+        "error": {
+          "type": "string | undefined"
+        },
+        "responseHead": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.webhook.WebhookDelivery": {
+      "fields": {
+        "id": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "endpointId": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "status": {
+          "type": "'pending' | 'failed' | 'succeeded' | 'dead'"
+        },
+        "attempt": {
+          "type": "number"
+        },
+        "nextAt": {
+          "type": "string | undefined"
+        },
+        "lastStatus": {
+          "type": "number | undefined"
+        },
+        "lastError": {
+          "type": "string | undefined"
+        },
+        "doneAt": {
+          "type": "string | undefined"
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.webhook.WebhookEndpoint": {
+      "fields": {
+        "id": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "types": {
+          "type": "string[]"
+        },
+        "status": {
+          "type": "'active' | 'paused' | 'disabled'"
+        },
+        "pausedUntil": {
+          "type": "string | undefined"
+        },
+        "disabledReason": {
+          "type": "'owner' | 'gone' | 'failing' | undefined"
+        },
+        "failureStreak": {
+          "type": "number"
+        },
+        "failingSince": {
+          "type": "string | undefined"
+        },
+        "description": {
+          "type": "string | undefined"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.webhook.WebhookMessage": {
+      "fields": {
+        "id": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string | undefined"
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "handlers": {}
+}

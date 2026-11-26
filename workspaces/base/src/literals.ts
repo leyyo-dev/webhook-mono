@@ -1,8 +1,8 @@
 import { defineLiteral } from '@leyyo/core';
 import { DeliveryOutcomeItems } from './delivery-outcome.ts';
-import { DeliveryStatusItems } from './delivery-status.ts';
-import { DisableReasonItems } from './disable-reason.ts';
-import { EndpointStatusItems } from './endpoint-status.ts';
+import { DeliveryStatusItems } from '@leyyo/webhook-types';
+import { DisableReasonItems } from '@leyyo/webhook-types';
+import { EndpointStatusItems } from '@leyyo/webhook-types';
 import { FQN } from './namespace.ts';
 
 // The FQNs of the literal lists: their texts are under them (`assets/i18n`).
