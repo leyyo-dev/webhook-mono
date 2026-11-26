@@ -1,5 +1,5 @@
 {
-  "leyyo.webhook.error": {
+  "leyyo.webhook.signature.error": {
     "WebhookHeaderAbsentError": "Webhook header {{header}} is absent",
     "WebhookSignatureInvalidError": "Webhook signature does not match",
     "WebhookTimestampStaleError": "Webhook timestamp {{timestamp}} is outside the tolerance of {{toleranceMs}} ms"

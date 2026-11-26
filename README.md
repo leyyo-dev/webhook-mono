@@ -27,8 +27,15 @@ Workspaces (each versions on its own):
 - `workspaces/signature`: `@leyyo/webhook-signature`, signing and verifying webhooks by the
   Standard Webhooks spec (`x-be-component`).
 
-The sender (`@leyyo/webhook`, in `workspaces/base`) and its stores come next; the design is
-`docs/design.md`.
+- `workspaces/base`: `@leyyo/webhook`, endpoints, messages and the sender, with a memory store, a
+  memory receiver and the shared store suite under `/testing` (`x-be-component`).
+
+- `workspaces/sql`: `@leyyo/webhook-sql`, the store on a SQL connection of `@leyyo/sql`
+  (`x-be-component`).
+- `workspaces/document`: `@leyyo/webhook-document`, the store on a store of `@leyyo/document`
+  (`x-be-component`).
+
+The design is `docs/design.md`.
 
 ## Commands
 

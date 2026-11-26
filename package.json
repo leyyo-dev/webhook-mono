@@ -22,7 +22,10 @@
   },
   "type": "module",
   "workspaces": [
-    "workspaces/signature"
+    "workspaces/signature",
+    "workspaces/base",
+    "workspaces/sql",
+    "workspaces/document"
   ],
   "engines": {
     "node": ">=24"

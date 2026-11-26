@@ -1,0 +1,30 @@
+{
+  "leyyo.webhook.EndpointStatus": {
+    "active": "Active",
+    "paused": "Paused",
+    "disabled": "Disabled"
+  },
+  "leyyo.webhook.DisableReason": {
+    "owner": "Disabled by its owner",
+    "gone": "The receiver answered 410 Gone",
+    "failing": "Failed too long without a success"
+  },
+  "leyyo.webhook.DeliveryStatus": {
+    "pending": "Waiting for its first try",
+    "failed": "Failed, tried again later",
+    "succeeded": "Delivered",
+    "dead": "No try left"
+  },
+  "leyyo.webhook.DeliveryOutcome": {
+    "succeeded": "Delivered",
+    "failed": "Failed, tried again later",
+    "dead": "No try left",
+    "postponed": "Put back untried"
+  },
+  "leyyo.webhook.error": {
+    "WebhookBodyTooLargeError": "Webhook body of {{sizeBytes}} bytes is larger than {{limitBytes}} bytes",
+    "WebhookRecordNotFoundError": "Webhook {{entity}} {{id}} was not found",
+    "WebhookTypeInvalidError": "Webhook event type {{type}} is not valid",
+    "WebhookUrlInvalidError": "Webhook URL at {{origin}} is refused: {{reason}}"
+  }
+}

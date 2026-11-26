@@ -1,0 +1,77 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                           ░██       ░██                           ░██
+                           ░██       ░██                           ░██
+░██    ░██    ░██ ░███████ ░████████ ░████████  ░███████  ░███████ ░██    ░██
+░██    ░██    ░██░██    ░██░██    ░██░██    ░██░██    ░██░██    ░██░██   ░██
+ ░██  ░████  ░██ ░█████████░██    ░██░██    ░██░██    ░██░██    ░██░███████
+  ░██░██ ░██░██  ░██       ░███   ░██░██    ░██░██    ░██░██    ░██░██   ░██
+   ░███   ░███    ░███████ ░██░█████ ░██    ░██ ░███████  ░███████ ░██    ░██
+
+       ░██                                                                   ░██
+       ░██                                                                   ░██
+ ░████████ ░███████  ░███████ ░██    ░██░█████████████  ░███████ ░████████░████████
+░██    ░██░██    ░██░██    ░██░██    ░██░██   ░██   ░██░██    ░██░██    ░██  ░██
+░██    ░██░██    ░██░██       ░██    ░██░██   ░██   ░██░█████████░██    ░██  ░██
+░██   ░███░██    ░██░██    ░██░██   ░███░██   ░██   ░██░██       ░██    ░██  ░██
+ ░█████░██ ░███████  ░███████  ░█████░██░██   ░██   ░██ ░███████ ░██    ░██   ░████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 webhook
+🟩 document
+🟩 database
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/webhook-document
+
+The store of `@leyyo/webhook` on a store of `@leyyo/document` (Couchbase, MongoDB, Cosmos DB,
+DynamoDB, Firestore): endpoints, messages, deliveries and attempts in four collections, one
+document each.
+
+## Setup
+
+```ts
+import { webhooks } from '@leyyo/webhook';
+import { documentWebhookStore } from '@leyyo/webhook-document';
+
+webhooks.use(documentWebhookStore('main')); // a name in documents, a token, or the store itself
+webhooks.use(documentWebhookStore('main', { prefix: 'hooks' })); // hooks_endpoints, ...
+```
+
+The collections and indexes are made by the schema step `webhook` (`leyyo run core.schema`, or at
+the start where `WEBHOOK_SCHEMA_ON_START` / `SCHEMA_ON_START` says so);
+`{ shouldCreateCollections: true }` makes them whenever the store opens.
+
+| Collection            | Key                           | Indexes                                                         |
+| --------------------- | ----------------------------- | --------------------------------------------------------------- |
+| `{prefix}_endpoints`  | the id                        | owner, createdAt                                                |
+| `{prefix}_messages`   | the id                        |                                                                 |
+| `{prefix}_deliveries` | the id                        | availableAt; owner, createdAt; endpointId, createdAt; messageId |
+| `{prefix}_attempts`   | `{deliveryId}:{attempt}:{at}` | deliveryId; at                                                  |
+
+## How it works
+
+- A delivery carries `availableAt`: its `nextAt` while it waits, the end of its claim while it is
+  claimed, nothing once it succeeded or died. One condition and one index find the due ones.
+- A claim and every change of a delivery or an endpoint read it and replace it guarded by its CAS;
+  a write that lost a race reads again, so two pods never take the same delivery.
+- A message is written after its deliveries: its insert decides. When another emit with the key
+  won, the deliveries written here are removed again; when the process stops in between, they find
+  no message and die (`message-removed`) instead of being sent twice.
+- The write of a try changes the delivery first and adds its attempt after; an attempt lost in
+  between is only missing from the log.
+
+## Tests
+
+`webhookStoreSuite` of `@leyyo/webhook/testing/suite` runs on the memory store of `@leyyo/document`
+always, and on MongoDB, Couchbase, Firestore and DynamoDB when their variables are set
+(`DOCUMENT_MONGODB_URL`, `DOCUMENT_COUCHBASE_URL`, `FIRESTORE_EMULATOR_HOST`,
+`DOCUMENT_DYNAMODB_ENDPOINT`, with the other keys of the container catalog).

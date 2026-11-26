@@ -1,0 +1,198 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                           ░██       ░██                           ░██
+                           ░██       ░██                           ░██
+░██    ░██    ░██ ░███████ ░████████ ░████████  ░███████  ░███████ ░██    ░██
+░██    ░██    ░██░██    ░██░██    ░██░██    ░██░██    ░██░██    ░██░██   ░██
+ ░██  ░████  ░██ ░█████████░██    ░██░██    ░██░██    ░██░██    ░██░███████
+  ░██░██ ░██░██  ░██       ░███   ░██░██    ░██░██    ░██░██    ░██░██   ░██
+   ░███   ░███    ░███████ ░██░█████ ░██    ░██ ░███████  ░███████ ░██    ░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 webhook
+🟩 delivery
+🟩 retry
+🟩 standard-webhooks
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/webhook
+
+Webhooks a service sends: its users register endpoints (a URL and the event types they want), the
+service emits events, and every endpoint that takes the type gets a signed call
+([Standard Webhooks](https://www.standardwebhooks.com), through `@leyyo/webhook-signature`), tried
+again on Svix's schedule, paused when it keeps failing, disabled when it is gone, and replayable.
+Everything is kept in a store the application attaches, so nothing is lost on a restart and every
+delivery is sent by one pod.
+
+## Install
+
+```bash
+npm install @leyyo/webhook @leyyo/webhook-signature @leyyo/core @leyyo/http @leyyo/protect
+```
+
+All are peer dependencies. The application attaches:
+
+- a store: `@leyyo/webhook-sql` or `@leyyo/webhook-document` (a memory store for tests is in
+  `@leyyo/webhook/testing`);
+- an HTTP client provider that guards addresses: undici, axios, got or superagent of
+  `@leyyo/http-*` (fetch and ky cannot, and the start refuses them);
+- `@leyyo/protect`, which keeps the secrets of the endpoints encrypted.
+
+```ts
+import { webhooks } from '@leyyo/webhook';
+import { sqlWebhookStore } from '@leyyo/webhook-sql';
+import { UndiciProvider } from '@leyyo/http-undici';
+
+UndiciProvider.create().client({ timeoutMs: 15_000 }).attach();
+webhooks.use(sqlWebhookStore('main'));
+```
+
+`WebhookHost` starts the sender when the application gets ready and stops it when it drains.
+
+## Endpoints
+
+```ts
+import { webhookEndpoints } from '@leyyo/webhook';
+
+const { endpoint, secret } = await webhookEndpoints.create({
+  owner: orgId, // whoever owns it: a tenant, an app, a user
+  url: 'https://example.com/hooks/leyyo',
+  types: ['invoices.*'], // a type, <domain>.* or *
+});
+// show `secret` to the user now: it is never read back
+
+await webhookEndpoints.rotateSecret(endpoint.id); // a new secret; the old one signs too for a day
+await webhookEndpoints.pause(endpoint.id, { ms: 3_600_000 }); // or without ms: until resume
+await webhookEndpoints.resume(endpoint.id);
+await webhookEndpoints.disable(endpoint.id);
+await webhookEndpoints.update(endpoint.id, { types: ['*'] });
+await webhookEndpoints.list(orgId, { limit: 20, offset: 0 }); // { items, pagination }
+```
+
+- The service checks that the caller may act on an endpoint (`endpoint.owner`) before it calls
+  these; the package knows no callers.
+- A URL is refused (`WebhookUrlInvalidError`, 400, with the origin and a `reason`) when it is not
+  `https`, has a user or a password, uses a port below 1024 other than 80 and 443, or points to
+  `localhost`, `*.localhost`, `*.local`, `*.internal`, a name without a dot or an IP that is not
+  public. `allowHttp` and `allowHosts` of `WebhookSettings` loosen it for development and for
+  internal receivers.
+- Reads and lists never show a secret. In the store it is protected by `@leyyo/protect` (purpose
+  `leyyo.webhook.endpoint-secret`).
+
+## Emitting
+
+```ts
+const { messageId, deliveries } = await webhooks.emit({
+  owner: orgId,
+  type: 'invoices.invoice-paid', // <domain>.<event-name>, kebab-case, past tense
+  data: { invoiceId, amount }, // the receiver sees it as it is
+  key: `invoice-paid:${invoiceId}`, // optional: a second emit with it adds nothing
+});
+```
+
+- The body is `{ "type", "timestamp", "data" }`; at most `maxBodyBytes` (256 KiB).
+- One delivery is made per endpoint of the owner that takes the type, paused ones too. An endpoint
+  created later does not get older messages.
+- `emit` does not join a transaction of the caller. A webhook that must leave with a record's
+  change is emitted from the record's event (the outbox of `@leyyo/entity`) with the event's id as
+  `key`: the outbox delivers at least once, the key makes a repeat add nothing.
+
+## Sending
+
+Every pod may run the sender. Each round claims the due deliveries (a claim holds `leaseMs`) and
+sends each as a `POST` with `webhook-id` (the message id, the same on every try), `webhook-timestamp`
+and `webhook-signature`, `content-type: application/json` and the `user-agent` of the settings.
+
+| The receiver answers                      | Then                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------- |
+| 2xx                                       | `succeeded`; the endpoint's failures are forgotten                   |
+| `410 Gone`                                | `dead`, the endpoint is disabled (`disabledReason: 'gone'`)          |
+| `429` or `503` with `Retry-After`         | tried again after it, at most twice the wait of the schedule         |
+| anything else, no answer, a timeout       | tried again after the next wait of `schedule`; `dead` after the last |
+| an address that is not public (the guard) | `dead` at once                                                       |
+
+- The schedule is Svix's: 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h (8 tries over about a day), each
+  wait ±10 %.
+- `pauseAfter` (3) dead deliveries in a row pause the endpoint for `pauseMs` (30 min); its
+  deliveries wait and are sent when the pause ends. An endpoint that fails for `disableAfterMs`
+  (5 days) without a success is disabled (`'failing'`); the waiting deliveries of a disabled or
+  removed endpoint die.
+- One endpoint gets at most `perEndpoint` (4) calls at a time from a pod.
+- Delivery is at least once and not in order: the receiver drops repeats by `webhook-id` and reads
+  `timestamp`, or fetches the current state.
+- The attempts of a delivery (status, duration, the first 1 KiB of the answer) are kept for
+  `attemptTtlMs` (7 days).
+
+```ts
+await webhooks.replay(messageId); // to every endpoint that takes it, with the same webhook-id
+await webhooks.replay(messageId, { endpointId });
+await webhooks.listDeliveries({ endpointId, status: 'dead' }, { limit: 20, offset: 0 });
+await webhooks.listAttempts(deliveryId);
+```
+
+On a platform without a long-running process set `isTimed: false` and call
+`webhooks.tick({ deadline })` from its scheduled trigger.
+
+## Hooks and metrics
+
+```ts
+webhooks.hook({
+  endpointPaused: (e) => notifyOwner(e.owner, 'paused', e.pausedUntil),
+  endpointDisabled: (e) => notifyOwner(e.owner, 'disabled', e.reason),
+  deliveryDead: (e) => log.warn('webhook dead', e),
+});
+```
+
+`webhook_deliveries_total{result}` and `webhook_delivery_duration_seconds`, never the URL or the
+owner as a label.
+
+## Settings
+
+`WebhookSettings` (`leyyo.webhook.WebhookSettings`), changeable while the application runs:
+
+| Setting          | Default         | What it is                                                |
+| ---------------- | --------------- | --------------------------------------------------------- |
+| `isTimed`        | `true`          | the sender keeps a timer; `false`: a trigger calls `tick` |
+| `intervalMs`     | 1000            | the wait between rounds that found less than a batch      |
+| `batchSize`      | 100             | deliveries a round claims                                 |
+| `concurrency`    | 10              | deliveries a pod sends at the same time                   |
+| `perEndpoint`    | 4               | of them to one endpoint                                   |
+| `leaseMs`        | 60000           | how long a claim holds; above `timeoutMs`                 |
+| `timeoutMs`      | 15000           | the time limit of a call                                  |
+| `schedule`       | Svix's          | the waits after each failed try                           |
+| `jitter`         | 0.1             | the spread of a wait, either way                          |
+| `pauseAfter`     | 3               | dead deliveries in a row before a pause                   |
+| `pauseMs`        | 1800000         | how long the pause lasts                                  |
+| `disableAfterMs` | 432000000       | failing without a success before the endpoint is disabled |
+| `attemptTtlMs`   | 604800000       | how long attempts are kept                                |
+| `maxBodyBytes`   | 262144          | the largest body                                          |
+| `rotationMs`     | 86400000        | how long the previous secret still signs                  |
+| `userAgent`      | `leyyo-webhook` | the `user-agent` of the calls                             |
+| `allowHttp`      | `false`         | `http` endpoints, for local development                   |
+| `allowHosts`     | `[]`            | hosts let through the URL rules and the address guard     |
+
+## In tests
+
+```ts
+import { MemoryHttpClientProvider } from '@leyyo/http/testing';
+import { memoryWebhookReceiver, memoryWebhookStore } from '@leyyo/webhook/testing';
+
+const receiver = memoryWebhookReceiver();
+MemoryHttpClientProvider.create().client({ timeoutMs: 1000 }).handle(receiver.handle).attach();
+webhooks.use(memoryWebhookStore());
+
+receiver.answer = () => ({ status: 500, headers: {}, body: new Uint8Array() });
+await webhooks.runDue(new Date());
+receiver.verify(receiver.calls[0], [secret]);
+```
+
+A store of another package runs the shared tests: `webhookStoreSuite('sql', create)` of
+`@leyyo/webhook/testing/suite`.

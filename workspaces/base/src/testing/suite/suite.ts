@@ -1,0 +1,308 @@
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import type {
+  WebhookAttemptRecord,
+  WebhookDeliveryRecord,
+  WebhookEndpointRecord,
+  WebhookMessageRecord,
+  WebhookStore,
+} from '../../store.ts';
+
+const T0 = new Date('2026-11-26T09:00:00.000Z');
+const at = (seconds: number): Date => new Date(T0.getTime() + seconds * 1000);
+const iso = (seconds: number): string => at(seconds).toISOString();
+
+const endpointOf = (id: string, extra: Partial<WebhookEndpointRecord> = {}) =>
+  ({
+    id,
+    owner: 'org-1',
+    url: `https://hooks.example.com/${id}`,
+    types: ['invoices.*'],
+    status: 'active',
+    failureStreak: 0,
+    secret: 'protected-secret',
+    createdAt: iso(0),
+    updatedAt: iso(0),
+    ...extra,
+  }) satisfies WebhookEndpointRecord;
+
+const messageOf = (id: string, extra: Partial<WebhookMessageRecord> = {}) =>
+  ({
+    id,
+    owner: 'org-1',
+    type: 'invoices.invoice-paid',
+    body: '{"type":"invoices.invoice-paid","timestamp":"2026-11-26T09:00:00.000Z","data":{"n":1}}',
+    createdAt: iso(0),
+    ...extra,
+  }) satisfies WebhookMessageRecord;
+
+const deliveryOf = (
+  id: string,
+  nextAtSeconds: number,
+  extra: Partial<WebhookDeliveryRecord> = {},
+) =>
+  ({
+    id,
+    messageId: 'msg-1',
+    endpointId: 'ep-1',
+    owner: 'org-1',
+    status: 'pending',
+    attempt: 0,
+    nextAt: iso(nextAtSeconds),
+    createdAt: iso(nextAtSeconds),
+    ...extra,
+  }) satisfies WebhookDeliveryRecord;
+
+const attemptOf = (deliveryId: string, attempt: number, atSeconds: number) =>
+  ({
+    deliveryId,
+    endpointId: 'ep-1',
+    attempt,
+    at: iso(atSeconds),
+    durationMs: 12,
+    status: 500,
+  }) satisfies WebhookAttemptRecord;
+
+/**
+ * The tests every webhook store passes: `webhookStoreSuite('sql', () => sqlStore)`. The factory
+ * gives an empty, opened store for every test.
+ */
+export function webhookStoreSuite(name: string, create: () => Promise<WebhookStore>): void {
+  describe(`webhook store: ${name}`, () => {
+    test('[webhook-t24] adds an endpoint and finds it as it was given', async () => {
+      const store = await create();
+      await store.addEndpoint(endpointOf('ep-1', { description: 'billing' }));
+      assert.deepEqual(
+        await store.findEndpoint('ep-1'),
+        endpointOf('ep-1', { description: 'billing' }),
+      );
+      assert.equal(await store.findEndpoint('missing'), undefined);
+    });
+
+    test('[webhook-t25] updateEndpoint writes the fields given, clears the null ones and keeps the rest', async () => {
+      const store = await create();
+      await store.addEndpoint(
+        endpointOf('ep-1', { description: 'billing', pausedUntil: iso(60), status: 'paused' }),
+      );
+      const updated = await store.updateEndpoint('ep-1', {
+        status: 'active',
+        pausedUntil: null,
+        description: null,
+        failureStreak: 2,
+        types: ['*'],
+        updatedAt: iso(5),
+      });
+      const expected = endpointOf('ep-1', { failureStreak: 2, types: ['*'], updatedAt: iso(5) });
+      assert.deepEqual(updated, expected);
+      assert.deepEqual(await store.findEndpoint('ep-1'), expected);
+      assert.equal(await store.updateEndpoint('missing', { updatedAt: iso(5) }), undefined);
+    });
+
+    test('[webhook-t26] lists the endpoints of an owner, the oldest first, and gives the ones a message goes to', async () => {
+      const store = await create();
+      await store.addEndpoint(endpointOf('ep-b', { createdAt: iso(2) }));
+      await store.addEndpoint(endpointOf('ep-a', { createdAt: iso(1), status: 'disabled' }));
+      await store.addEndpoint(endpointOf('ep-c', { createdAt: iso(3), status: 'paused' }));
+      await store.addEndpoint(endpointOf('ep-x', { owner: 'org-2' }));
+      const page = await store.listEndpoints('org-1', { limit: 2, offset: 0 });
+      assert.deepEqual(
+        page.items.map((e) => e.id),
+        ['ep-a', 'ep-b'],
+      );
+      assert.equal(page.total, 3);
+      const next = await store.listEndpoints('org-1', { limit: 2, offset: 2 });
+      assert.deepEqual(
+        next.items.map((e) => e.id),
+        ['ep-c'],
+      );
+      const targets = (await store.endpointsOf('org-1')).map((e) => e.id).sort();
+      assert.deepEqual(targets, ['ep-b', 'ep-c']);
+    });
+
+    test('[webhook-t27] removes an endpoint once', async () => {
+      const store = await create();
+      await store.addEndpoint(endpointOf('ep-1'));
+      assert.equal(await store.removeEndpoint('ep-1'), true);
+      assert.equal(await store.removeEndpoint('ep-1'), false);
+      assert.equal(await store.findEndpoint('ep-1'), undefined);
+    });
+
+    test('[webhook-t28] adds a message with its deliveries, and keeps one of the same id without writing', async () => {
+      const store = await create();
+      const deliveries = [deliveryOf('d-1', 0), deliveryOf('d-2', 0, { endpointId: 'ep-2' })];
+      assert.equal(await store.addMessage(messageOf('msg-1'), deliveries), 'added');
+      assert.deepEqual(await store.findMessage('msg-1'), messageOf('msg-1'));
+      assert.deepEqual(await store.findDelivery('d-2'), deliveries[1]);
+      assert.equal(
+        await store.addMessage(messageOf('msg-1', { body: '{}' }), [deliveryOf('d-3', 0)]),
+        'kept',
+      );
+      assert.equal((await store.findMessage('msg-1'))?.body, messageOf('msg-1').body);
+      assert.equal(await store.findDelivery('d-3'), undefined);
+      await store.addDelivery(deliveryOf('d-4', 5));
+      assert.equal((await store.findDelivery('d-4'))?.nextAt, iso(5));
+    });
+
+    test('[webhook-t29] claims the due deliveries, the oldest first, at most the limit, and never twice while a claim holds', async () => {
+      const store = await create();
+      await store.addMessage(messageOf('msg-1'), [
+        deliveryOf('d-late', 30),
+        deliveryOf('d-2', 2),
+        deliveryOf('d-1', 1),
+        deliveryOf('d-3', 3, { status: 'failed', attempt: 1 }),
+        deliveryOf('d-done', 0, { status: 'succeeded', doneAt: iso(0) }),
+        deliveryOf('d-dead', 0, { status: 'dead', doneAt: iso(0) }),
+      ]);
+      const first = await store.claimDue({ now: at(10), limit: 2, owner: 'p1', until: at(70) });
+      assert.deepEqual(
+        first.map((d) => d.id),
+        ['d-1', 'd-2'],
+      );
+      assert.equal(first[0]?.claimedBy, 'p1');
+      assert.equal(first[0].claimedUntil, iso(70));
+      const second = await store.claimDue({ now: at(10), limit: 10, owner: 'p2', until: at(70) });
+      assert.deepEqual(
+        second.map((d) => d.id),
+        ['d-3'],
+      );
+      const later = await store.claimDue({ now: at(71), limit: 10, owner: 'p2', until: at(130) });
+      assert.deepEqual(
+        later.map((d) => d.id),
+        ['d-1', 'd-2', 'd-3', 'd-late'],
+      );
+    });
+
+    test('[webhook-t30] postpone puts a claimed delivery back untried, only for the pod that holds it', async () => {
+      const store = await create();
+      await store.addMessage(messageOf('msg-1'), [deliveryOf('d-1', 0)]);
+      await store.claimDue({ now: at(1), limit: 1, owner: 'p1', until: at(60) });
+      await store.postpone('d-1', 'p2', at(500));
+      assert.equal((await store.findDelivery('d-1'))?.nextAt, iso(0));
+      await store.postpone('d-1', 'p1', at(30));
+      const found = await store.findDelivery('d-1');
+      assert.equal(found?.nextAt, iso(30));
+      assert.equal(found.attempt, 0);
+      assert.equal(found.claimedBy, undefined);
+      assert.equal(found.claimedUntil, undefined);
+      assert.equal(
+        (await store.claimDue({ now: at(29), limit: 1, owner: 'p2', until: at(90) })).length,
+        0,
+      );
+      assert.equal(
+        (await store.claimDue({ now: at(30), limit: 1, owner: 'p2', until: at(90) })).length,
+        1,
+      );
+    });
+
+    test('[webhook-t31] finishTry writes the update and the attempt, frees the claim, and refuses a pod that lost it', async () => {
+      const store = await create();
+      await store.addMessage(messageOf('msg-1'), [deliveryOf('d-1', 0)]);
+      await store.claimDue({ now: at(1), limit: 1, owner: 'p1', until: at(60) });
+      assert.equal(
+        await store.finishTry(
+          'd-1',
+          'p2',
+          { status: 'succeeded', attempt: 1, doneAt: iso(2) },
+          attemptOf('d-1', 1, 1),
+        ),
+        false,
+      );
+      assert.equal(
+        await store.finishTry(
+          'd-1',
+          'p1',
+          { status: 'failed', attempt: 1, nextAt: iso(10), lastStatus: 500, lastError: 'boom' },
+          attemptOf('d-1', 1, 1),
+        ),
+        true,
+      );
+      assert.deepEqual(
+        await store.findDelivery('d-1'),
+        deliveryOf('d-1', 10, {
+          status: 'failed',
+          attempt: 1,
+          lastStatus: 500,
+          lastError: 'boom',
+          createdAt: iso(0),
+        }),
+      );
+      await store.claimDue({ now: at(10), limit: 1, owner: 'p1', until: at(70) });
+      await store.finishTry(
+        'd-1',
+        'p1',
+        { status: 'succeeded', attempt: 2, lastStatus: 200, doneAt: iso(11) },
+        { ...attemptOf('d-1', 2, 10), status: 200 },
+      );
+      const done = await store.findDelivery('d-1');
+      assert.equal(done?.status, 'succeeded');
+      assert.equal(done.nextAt, undefined);
+      assert.equal(done.lastError, undefined);
+      assert.equal(done.doneAt, iso(11));
+      assert.deepEqual(
+        (await store.listAttempts('d-1')).map((a) => [a.attempt, a.status]),
+        [
+          [1, 500],
+          [2, 200],
+        ],
+      );
+    });
+
+    test('[webhook-t32] lists deliveries by filter, the latest first, with the total', async () => {
+      const store = await create();
+      await store.addMessage(messageOf('msg-1'), [
+        deliveryOf('d-1', 1),
+        deliveryOf('d-2', 2, { endpointId: 'ep-2' }),
+        deliveryOf('d-3', 3, { status: 'dead', doneAt: iso(3) }),
+      ]);
+      await store.addMessage(messageOf('msg-2', { owner: 'org-2' }), [
+        deliveryOf('d-4', 4, { messageId: 'msg-2', owner: 'org-2', endpointId: 'ep-9' }),
+      ]);
+      const all = await store.listDeliveries({ owner: 'org-1' }, { limit: 2, offset: 0 });
+      assert.deepEqual(
+        all.items.map((d) => d.id),
+        ['d-3', 'd-2'],
+      );
+      assert.equal(all.total, 3);
+      const byEndpoint = await store.listDeliveries(
+        { endpointId: 'ep-1' },
+        { limit: 10, offset: 0 },
+      );
+      assert.deepEqual(
+        byEndpoint.items.map((d) => d.id),
+        ['d-3', 'd-1'],
+      );
+      const dead = await store.listDeliveries(
+        { messageId: 'msg-1', status: 'dead' },
+        { limit: 10, offset: 0 },
+      );
+      assert.deepEqual(
+        dead.items.map((d) => d.id),
+        ['d-3'],
+      );
+    });
+
+    test('[webhook-t33] prunes the attempts made before a time and gives how many', async () => {
+      const store = await create();
+      await store.addMessage(messageOf('msg-1'), [deliveryOf('d-1', 0)]);
+      for (const [attempt, seconds] of [
+        [1, 0],
+        [2, 100],
+        [3, 200],
+      ] as const) {
+        await store.claimDue({ now: at(seconds), limit: 1, owner: 'p1', until: at(seconds + 60) });
+        await store.finishTry(
+          'd-1',
+          'p1',
+          { status: 'failed', attempt, nextAt: iso(seconds + 100) },
+          attemptOf('d-1', attempt, seconds),
+        );
+      }
+      assert.equal(await store.pruneAttempts(at(150)), 2);
+      assert.deepEqual(
+        (await store.listAttempts('d-1')).map((a) => a.attempt),
+        [3],
+      );
+      assert.equal(await store.pruneAttempts(at(150)), 0);
+    });
+  });
+}

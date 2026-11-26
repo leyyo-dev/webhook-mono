@@ -1,9 +1,11 @@
 # Design
 
-Designed on 2026-11-26. Built: `@leyyo/webhook-signature` (section 3) and the address guard of
-`@leyyo/http` (`addressGuard`, section 7), 2026-11-26, neither published yet. Left: webhook-2 to
-webhook-5 in leyyo/common-mono `docs/todo.md`. The decisions of section 12 were taken on 2026-11-26
-(the user: the recommendations as written).
+Designed on 2026-11-26. Built on 2026-11-26: `@leyyo/webhook-signature` (section 3), the address
+guard of `@leyyo/http` (`addressGuard`, section 7), `@leyyo/webhook` (sections 4 to 8 and 11;
+what changed while it was built is noted where it happened), and the stores `@leyyo/webhook-sql`
+and `@leyyo/webhook-document` (their READMEs say how they work). Left: webhook-4 and webhook-5 in
+leyyo/common-mono `docs/todo.md`. The decisions of section 12 were taken on 2026-11-26 (the user:
+the recommendations as written).
 
 ## 1. What it is
 
@@ -72,12 +74,12 @@ webhookSignature.verify({ body, headers, secrets, toleranceMs: 300_000 }); // th
 
 ## 4. The model
 
-| Record   | Fields                                                                                                                                                                 |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| endpoint | `id`, `owner`, `url`, `types` (filters), `secrets` (current, previous with its end), `status`, `pausedUntil`, `failureStreak`, `description`, `createdAt`, `updatedAt` |
-| message  | `id`, `owner`, `type`, `data`, `key` (optional), `createdAt`                                                                                                           |
-| delivery | `id`, `messageId`, `endpointId`, `status`, `attempt`, `nextAt`, `claimedBy`, `claimedUntil`, `lastStatus`, `lastError`, `doneAt`                                       |
-| attempt  | `deliveryId`, `attempt`, `at`, `durationMs`, `status` (the HTTP status or none), `error`, `responseHead` (first 1 KiB); kept `attemptTtlMs` (7 days)                   |
+| Record   | Fields                                                                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| endpoint | `id`, `owner`, `url`, `types` (filters), `secret`, `previousSecret` and `previousUntil` (protected; never in a read), `status`, `pausedUntil`, `failureStreak`, `description`, `createdAt`, `updatedAt` |
+| message  | `id`, `owner`, `type`, `data`, `key` (optional), `createdAt`                                                                                                                                            |
+| delivery | `id`, `messageId`, `endpointId`, `status`, `attempt`, `nextAt`, `claimedBy`, `claimedUntil`, `lastStatus`, `lastError`, `doneAt`                                                                        |
+| attempt  | `deliveryId`, `attempt`, `at`, `durationMs`, `status` (the HTTP status or none), `error`, `responseHead` (first 1 KiB); kept `attemptTtlMs` (7 days)                                                    |
 
 - `owner` is the opaque id of whoever owns the endpoints (a tenant, an app, a user); `emit` reaches
   only the endpoints of its owner. One service with no owners passes one constant.
@@ -128,14 +130,12 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
 - Every pod may run one, like the runner of leyyo/delayed-mono: every `intervalMs` (1000) it reads
   the due deliveries (`pending` or `failed` with `nextAt <= now`, endpoint `active`) by `nextAt`, at
   most `batchSize`, and claims each under the store's CAS (`claimedBy`, `claimedUntil`, `leaseMs`).
-- It calls through `@leyyo/http` with `addressGuard` (section 7): an `HttpClient` has one
-  `baseUrl` and sends the correlation id, the baggage and a token by default, so the sender either
-  makes a client per endpoint with `shouldSendToken`, `shouldSendCorrelationId` and
-  `shouldPropagate` off, or hands its request to the provider of the `http-client` area
-  (`HttpClientRequest.addressGuard`); which one is settled when webhook-2 is built. `POST`, the
-  three headers,
-  `content-type: application/json`, `user-agent` from config, `timeoutMs` (15 s), no redirects, the
-  answer read up to 1 KiB.
+- It hands its request to the provider of the `http-client` area with `addressGuard` (section 7;
+  decided when it was built): an `HttpClient` takes no query in its `baseUrl`, while many receivers
+  carry a token in the query, and it would send the correlation id, the baggage and a token. The
+  start refuses no provider and one without `supportsAddressGuard`. `POST`, the three headers,
+  `content-type: application/json`, `user-agent` from the settings, `timeoutMs` (15 s), no
+  redirects; the answer is read up to 1 MiB and its first 1 KiB kept with the attempt.
 - **Success** is a 2xx. **At least once**: a pod that dies after the call but before the write sends
   it again; the receiver dedupes by `webhook-id`.
 - **Retries** follow `schedule`, the waits after each failed try. Default: now, 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h (8 tries over about a
@@ -146,8 +146,15 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
 - **Endpoint health.** `failureStreak` counts dead deliveries in a row and resets on any success.
   At `pauseAfter` (3) the endpoint is `paused` for `pauseMs` (30 min); its deliveries wait and are
   not tried. At `disableAfterMs` (5 days) of failure with no success the endpoint is `disabled`.
-  Both raise a local event (`@leyyo/app-events`: `webhook.endpoint-paused`,
-  `webhook.endpoint-disabled`) so the service can tell the owner.
+  Both are told to the hooks of `webhooks.hook(...)` (`endpointPaused`, `endpointDisabled`, and
+  `deliveryDead`), like the hooks of leyyo/delayed-mono, so the service can tell the owner (built
+  this way instead of local events of `@leyyo/app-events`: no dependency, and the same pattern as
+  the siblings). The writes of one endpoint's health run one by one within a round; two pods may
+  still race on the streak, which the next dead delivery corrects.
+- **Without a try.** A delivery whose endpoint is removed or disabled, whose message is gone, or
+  whose secret cannot be read (its key revoked) dies with that error and no call. One whose
+  endpoint is paused is put back to `pausedUntil` (or `pauseMs` for a pause without an end), and
+  one whose endpoint has `perEndpoint` calls running is put back to now.
 - **Order** is not kept: a retry may arrive after a later message. Receivers that need order read
   `timestamp` or fetch the current state; the README says so.
 - **Concurrency** per endpoint is capped (`perEndpoint`, 4), so one slow receiver neither takes all
