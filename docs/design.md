@@ -55,7 +55,7 @@ others; any receiver with one of their libraries checks leyyo's calls.
 
 - Headers: `webhook-id` (the message id, the same on every try), `webhook-timestamp` (Unix seconds of
   this try) and `webhook-signature`: `v1,<base64 HMAC-SHA256 of "{id}.{timestamp}.{body}">`.
-- Secrets are `whsec_<base64 of 24 to 64 random bytes>`. During a rotation both secrets sign and the
+- Secrets are `whsec_<base64>`: `createSecret()` makes 32 random bytes, and any base64 is taken. During a rotation both secrets sign and the
   header holds both signatures, separated by a space; the old one stops after `rotationMs` (24 h).
 - Asymmetric signing is `v2a` (built 2026-11-26): an ed25519 signature of the SHA-256 of
   `{endpointId}.{id}.{timestamp}.{body}`, keys `whsk_` / `whpk_` of 32 bytes each. The spec
@@ -73,7 +73,7 @@ webhookSignature.verify({ body, headers, secrets, toleranceMs: 300_000 }); // th
   constant time, accepts when any signature matches any secret, and refuses a timestamp outside
   `toleranceMs` (5 min) on either side.
 - Errors, one class per kind (`err.1.2`): `WebhookHeaderAbsentError({ header })`,
-  `WebhookTimestampStaleError({ timestampS, toleranceMs })`, `WebhookSignatureInvalidError`; all 401.
+  `WebhookTimestampStaleError({ timestamp, toleranceMs })`, `WebhookSignatureInvalidError`; all 401.
   The message id for idempotency is the receiver's job (server-37 keeps it).
 - `webhookHmac` holds the HMAC helpers that the provider-specific schemes need (an HMAC over chosen
   parts, hex or base64, constant-time compare, a freshness check). `paymentWebhookTool` of
@@ -181,7 +181,7 @@ metadata service, the cluster's services, localhost.
   private (RFC 1918, `fc00::/7`), link-local (`169.254.0.0/16`, `fe80::/10`, the metadata address),
   CGNAT (`100.64.0.0/10`), multicast, unspecified, documentation and benchmark ranges, and IPv4
   mapped in IPv6. The socket connects to the address that was checked (no second lookup), so DNS
-  rebinding cannot swap it. `WebhookAddressRefusedError({ host, address })`.
+  rebinding cannot swap it. `HttpClientAddressRefusedError({ host, address })` of `@leyyo/http`.
 - `allowHosts` (config) lets chosen internal hosts through, for a service whose receivers are inside.
 - The check at connect time lives in leyyo/http-mono (built 2026-11-26): `addressGuard` of an
   `HttpClient` (or of an `HttpClientRequest`), `HttpClientAddressRefusedError` (403, never tried

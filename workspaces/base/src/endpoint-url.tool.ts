@@ -44,7 +44,9 @@ class EndpointUrlToolImpl implements EndpointUrlTool {
       throw refuse('port');
     }
     const host = parsed.hostname.toLowerCase();
-    const isAllowed = options.allowHosts.some((h) => h.toLowerCase() === host);
+    // An IPv6 literal keeps its brackets in a URL; `::1` and `[::1]` name the same host.
+    const bare = (name: string): string => name.toLowerCase().replace(/^\[(.*)\]$/, '$1');
+    const isAllowed = options.allowHosts.some((h) => bare(h) === bare(host));
     if (!isAllowed && !this._isPublicHost(host)) {
       throw refuse('host');
     }

@@ -97,6 +97,9 @@ The checks, in order, each an error of its own (all 401, `UnauthorizedError`):
 - A secret is taken with or without the `whsec_` prefix. No secret, or one that is not base64, is
   a developer error (`leyyo.webhook.no-secret`, `leyyo.webhook.invalid-secret` with the secret's
   place in the list, never its value).
+- The keys of the developer errors start with `leyyo.webhook.`; the FQNs of the error classes with
+  `leyyo.webhook.signature.` (`leyyo.webhook.signature.WebhookSignatureInvalidError`), the
+  package's own namespace.
 
 ## Asymmetric signatures (`v2a`)
 
@@ -120,6 +123,7 @@ webhookSignature.publicKeyOf(secretKey); // whpk_...
 - Keys are `whsk_` and `whpk_` with the base64 of 32 bytes each (the seed and the public key), as
   in the spec's example, which the tests check byte for byte.
 - A secret and a key pair may sign the same call; a receiver with either passes it.
+- `verify` takes a secret key (`whsk_`) too: it checks with its public key.
 - `v2a` needs an endpoint id without a `.`, on both sides (`leyyo.webhook.invalid-endpoint-id`);
   a public key cannot sign (`leyyo.webhook.sign.public-key`).
 - `v1a`, the earlier asymmetric version without the endpoint id, is deprecated by the spec and not

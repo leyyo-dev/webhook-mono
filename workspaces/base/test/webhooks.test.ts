@@ -598,6 +598,18 @@ describe('endpoints', () => {
     await webhookEndpoints.create({ owner: 'org-1', url: 'http://hooks.internal/a', types: ['*'] });
   });
 
+  test('[webhook-t108] allowHosts names an IPv6 literal with or without its brackets', async () => {
+    for (const allowHosts of [['::1'], ['[::1]']]) {
+      setSettings({ allowHosts });
+      const { endpoint } = await webhookEndpoints.create({
+        owner: 'org-1',
+        url: 'https://[::1]/a',
+        types: ['*'],
+      });
+      assert.equal(endpoint.url, 'https://[::1]/a');
+    }
+  });
+
   test('[webhook-t55] the filters of an endpoint are types, <domain>.* or *, at least one', async () => {
     for (const types of [[], ['Invoices.*'], ['invoices'], ['invoices.**'], ['*.paid']]) {
       const error = await testTool.rejectionOf(
