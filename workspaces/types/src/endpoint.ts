@@ -57,3 +57,11 @@ export interface UpdateEndpointRequest {
 export interface PauseEndpointRequest {
   readonly ms?: number;
 }
+
+/**
+ * The public keys (`whpk_`) the service signs with (`v2a`), for a receiver that checks them with
+ * the id of its endpoint; empty when the service signs only with the secrets (`v1`).
+ */
+export interface PublicKeys {
+  readonly publicKeys: readonly string[];
+}

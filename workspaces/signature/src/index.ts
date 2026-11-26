@@ -11,6 +11,7 @@ export {
   webhookSignature,
   type VerifiedWebhook,
   type WebhookHeaders,
+  type WebhookKeyPair,
   type WebhookHeaderSource,
   type WebhookSignInput,
   type WebhookSignature,

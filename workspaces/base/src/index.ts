@@ -2,6 +2,7 @@ import './guard.ts';
 import './literals.ts';
 
 export { WebhookSchemaConfig } from './config/webhook-schema.config.ts';
+export { WebhookConfig } from './config/webhook.config.ts';
 export { DeliveryOutcomeItems, type DeliveryOutcome } from './delivery-outcome.ts';
 export {
   DeliveryStatusItems,

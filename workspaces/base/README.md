@@ -141,6 +141,15 @@ await webhooks.listAttempts(deliveryId);
 On a platform without a long-running process set `isTimed: false` and call
 `webhooks.tick({ deadline })` from its scheduled trigger.
 
+## Asymmetric signatures
+
+With `WEBHOOK_SIGNING_KEYS` (`whsk_` keys of `webhookSignature.createKeyPair()`, separated by `;`)
+every call carries a `v2a` signature per key next to the `v1` of its endpoint's secret; the
+endpoint's id (`ep_...`) is in what it signs. Receivers check it with a public key and the id of
+their endpoint, which the service gives them: `webhooks.publicKeys()`, or `GET /public-keys` of
+`@leyyo/webhook-http`. A key that cannot be read stops the start. One pair per environment is
+enough; rotate by adding the new key, giving out its public key, and removing the old one later.
+
 ## Hooks and metrics
 
 ```ts

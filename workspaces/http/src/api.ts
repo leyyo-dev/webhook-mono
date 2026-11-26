@@ -18,6 +18,7 @@ import type {
   CreateEndpointRequest,
   DeliveryStatus,
   PauseEndpointRequest,
+  PublicKeys,
   QueuedDeliveries,
   ReplayRequest,
   RotatedSecret,
@@ -155,6 +156,15 @@ export class WebhookApi {
   @Status(200)
   disable(input: EndpointPath): Promise<WebhookEndpoint> {
     return contract(input);
+  }
+
+  /**
+   * The public keys the service signs with (`v2a`, with the endpoint's id); empty when it signs
+   * only with the secrets of the endpoints (`v1`).
+   */
+  @Get('/public-keys')
+  publicKeys(): Promise<PublicKeys> {
+    return contract(undefined);
   }
 
   /** Gives an endpoint a new secret, in this answer only; the old one signs for a while. */

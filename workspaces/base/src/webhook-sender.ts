@@ -1,5 +1,6 @@
 import {
   BaseError,
+  config,
   DeveloperError,
   HookSet,
   logger,
@@ -13,6 +14,7 @@ import {
   type HttpClientReply,
 } from '@leyyo/http';
 import { webhookSignature } from '@leyyo/webhook-signature';
+import { WebhookConfig } from './config/webhook.config.ts';
 import type { DeliveryOutcome } from './delivery-outcome.ts';
 import type { DisableReason } from '@leyyo/webhook-types';
 import { endpointSecrets } from './endpoint-secrets.ts';
@@ -52,6 +54,8 @@ export interface WebhookSender {
   start(): void;
   /** Stops the timer and waits for the round that runs. */
   stop(): Promise<void>;
+  /** The secret keys of `v2a` signatures (`WEBHOOK_SIGNING_KEYS`); none before the config is loaded. */
+  signingKeys(): readonly string[];
   /** Only for tests. */
   $testReset(): void;
 }
@@ -167,11 +171,19 @@ class WebhookSenderImpl implements WebhookSender {
     }
   }
 
+  signingKeys(): readonly string[] {
+    return config.isLoaded ? (config.get(WebhookConfig).signingKeys ?? []) : [];
+  }
+
   start(): void {
     if (this._isStarted) {
       return;
     }
     this._checkProvider();
+    // A key that cannot be read stops the start, not every call later.
+    for (const key of this.signingKeys()) {
+      webhookSignature.publicKeyOf(key);
+    }
     const options = settings.get(WebhookSettings);
     if (options.leaseMs <= options.timeoutMs) {
       throw new DeveloperError(
@@ -305,7 +317,7 @@ class WebhookSenderImpl implements WebhookSender {
       let secrets: readonly string[];
       try {
         url = endpointUrlTool.check(endpoint.url);
-        secrets = endpointSecrets.signingOf(endpoint, at);
+        secrets = [...endpointSecrets.signingOf(endpoint, at), ...this.signingKeys()];
       } catch (e) {
         log.error('a webhook delivery cannot be sent', { deliveryId: delivery.id, error: e });
         return await this._die(state, delivery, this._nameOf(e));
@@ -326,6 +338,7 @@ class WebhookSenderImpl implements WebhookSender {
       timestampS: Math.floor(Date.now() / 1000),
       body,
       secrets,
+      endpointId: endpoint.id,
     });
     const startedAt = performance.now();
     let reply: HttpClientReply | undefined;

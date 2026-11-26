@@ -7,6 +7,7 @@ import { HttpClientAddressRefusedError, HttpClientNetworkError } from '@leyyo/ht
 import { MemoryHttpClientProvider, type MemoryHttpClientReply } from '@leyyo/http/testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import { MemoryKeyStore } from '@leyyo/protect/testing';
+import { WebhookSignatureInvalidError, webhookSignature } from '@leyyo/webhook-signature';
 import {
   WebhookBodyTooLargeError,
   WebhookHost,
@@ -40,6 +41,7 @@ const reply = (
 });
 
 let receiver: MemoryWebhookReceiver;
+let masterKey = '';
 let store: WebhookStore;
 
 const setSettings = (values: Partial<WebhookSettings>): void => {
@@ -70,9 +72,8 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(T0);
   config.$testReset();
-  config.load({
-    sources: [testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64') })],
-  });
+  masterKey = randomBytes(32).toString('base64');
+  config.load({ sources: [testTool.source({ PROTECT_MASTER_KEYS: masterKey })] });
   dataProtection.configure({ store: new MemoryKeyStore() });
   await keyRing.refresh();
   setSettings({});
@@ -429,6 +430,43 @@ describe('sending', () => {
       testTool.errorOf(() => receiver.verify(second, [endpoint.secret])),
       undefined,
     );
+  });
+
+  test('[webhook-t106] with WEBHOOK_SIGNING_KEYS every call carries a v2a signature too, checked with the endpoint id', async () => {
+    const pair = webhookSignature.createKeyPair();
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({ PROTECT_MASTER_KEYS: masterKey, WEBHOOK_SIGNING_KEYS: pair.secretKey }),
+      ],
+    });
+    assert.deepEqual(webhooks.publicKeys(), [pair.publicKey]);
+    const endpoint = await endpointFor();
+    await webhooks.emit(paid());
+    await webhooks.runDue(at(0));
+    const [call] = receiver.calls;
+    assert.ok(call !== undefined);
+    const parts = call.headers['webhook-signature']?.split(' ') ?? [];
+    assert.deepEqual(
+      parts.map((p) => p.slice(0, p.indexOf(','))),
+      ['v1', 'v2a'],
+    );
+    assert.equal(
+      receiver.verify(call, [pair.publicKey], endpoint.id).id,
+      call.headers['webhook-id'],
+    );
+    assert.ok(
+      testTool.errorOf(() => receiver.verify(call, [pair.publicKey], 'ep_other')) instanceof
+        WebhookSignatureInvalidError,
+    );
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({ PROTECT_MASTER_KEYS: masterKey, WEBHOOK_SIGNING_KEYS: 'whsk_AAAA' }),
+      ],
+    });
+    setSettings({ isTimed: false });
+    assert.equal(await testTool.rejectionCodeOf(webhooks.start()), 'leyyo.webhook.invalid-secret');
   });
 
   test('[webhook-t49] a secret that cannot be read (its key revoked) kills the delivery with the error', async () => {

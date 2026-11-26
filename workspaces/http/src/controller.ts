@@ -8,6 +8,7 @@ import {
 } from '@leyyo/webhook';
 import type {
   CreatedEndpoint,
+  PublicKeys,
   QueuedDeliveries,
   RotatedSecret,
   WebhookAttempt,
@@ -231,6 +232,14 @@ export function WebhookController(options: WebhookControllerOptions): WebhookCon
     override async disable(input: EndpointPath, ctx?: HandlerContext): Promise<WebhookEndpoint> {
       await records.endpoint(input.endpointId, await records.owner(ctx));
       return webhookEndpoints.disable(input.endpointId);
+    }
+
+    /**
+     *
+     */
+    // The keys are the service's, not an owner's; the class's security decides who reads them.
+    override publicKeys(): Promise<PublicKeys> {
+      return Promise.resolve({ publicKeys: webhooks.publicKeys() });
     }
 
     /**

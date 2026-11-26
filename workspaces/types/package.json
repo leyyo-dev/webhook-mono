@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-types",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The types and literal lists of Leyyo webhooks, shared with front ends: endpoints, messages, deliveries, attempts and the request bodies of their routes",
   "keywords": [
     "leyyo",

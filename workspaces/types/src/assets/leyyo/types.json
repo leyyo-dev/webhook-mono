@@ -2,7 +2,7 @@
   "version": 1,
   "package": {
     "name": "@leyyo/webhook-types",
-    "version": "0.1.0"
+    "version": "0.1.1"
   },
   "packages": {},
   "versions": {},
@@ -34,6 +34,13 @@
       "fields": {
         "ms": {
           "type": "number | undefined"
+        }
+      }
+    },
+    "leyyo.webhook.PublicKeys": {
+      "fields": {
+        "publicKeys": {
+          "type": "string[]"
         }
       }
     },

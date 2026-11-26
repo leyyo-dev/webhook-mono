@@ -6,8 +6,8 @@ what changed while it was built is noted where it happened), and the stores `@le
 and `@leyyo/webhook-document` (their READMEs say how they work), and the routes `@leyyo/webhook-http`
 with `@leyyo/webhook-types` (section 10; the application declares the controller with its own
 security, `WebhookController({ ownerOf })`, and the literal lists moved from `@leyyo/webhook` to
-the types package, which the base re-exports). Left: webhook-5 in
-leyyo/common-mono `docs/todo.md`. The decisions of section 12 were taken on 2026-11-26 (the user:
+the types package, which the base re-exports), and the asymmetric `v2a` signatures (section 3).
+Nothing is left in leyyo/common-mono `docs/todo.md`. The decisions of section 12 were taken on 2026-11-26 (the user:
 the recommendations as written).
 
 ## 1. What it is
@@ -57,7 +57,12 @@ others; any receiver with one of their libraries checks leyyo's calls.
   this try) and `webhook-signature`: `v1,<base64 HMAC-SHA256 of "{id}.{timestamp}.{body}">`.
 - Secrets are `whsec_<base64 of 24 to 64 random bytes>`. During a rotation both secrets sign and the
   header holds both signatures, separated by a space; the old one stops after `rotationMs` (24 h).
-- Asymmetric signing (`v1a`, ed25519) is left for later (section 12).
+- Asymmetric signing is `v2a` (built 2026-11-26): an ed25519 signature of the SHA-256 of
+  `{endpointId}.{id}.{timestamp}.{body}`, keys `whsk_` / `whpk_` of 32 bytes each. The spec
+  deprecated `v1a` (no endpoint id, a key pair per endpoint) for it, so `v1a` is not made. One
+  key pair per environment signs every call next to the endpoint's secret
+  (`WEBHOOK_SIGNING_KEYS`); receivers get the public keys (`webhooks.publicKeys()`,
+  `GET /public-keys`) and the id of their endpoint.
 
 ```ts
 const headers = webhookSignature.sign({ id, timestampS, body, secrets }); // the three headers
@@ -230,7 +235,7 @@ emits with `endpointIds` of `webhooks.emit`, added for it. The screens are not l
 | 1   | The default retry schedule: Svix's (8 tries, about a day) or a short one (3 tries: 1 min, 5 min) | Svix's; a receiver down for an hour still gets its messages; a short one is a config                   |
 | 2   | Pause and disable: `pauseAfter` 3 dead deliveries, `pauseMs` 30 min, `disableAfterMs` 5 days     | as written                                                                                             |
 | 3   | The address guard in leyyo/http-mono (`addressGuard`) before this monorepo is built              | yes; without it the sender is an open SSRF                                                             |
-| 4   | Asymmetric signing (`v1a`, ed25519) now or later                                                 | later; HMAC is what receivers' libraries check by default                                              |
+| 4   | Asymmetric signing (ed25519) now or later                                                        | later; built the same day as `v2a` (`v1a` is deprecated by the spec)                                   |
 | 5   | `owner` as one opaque string, or the isolation of `@leyyo/entity`                                | an opaque string; the service maps its tenant to it                                                    |
 | 6   | Secrets encrypted in the store, or plain                                                         | encrypted, by `@leyyo/protect`                                                                         |
 | 7   | Move `paymentWebhookTool` of `@leyyo/payment` into `webhookHmac`                                 | yes, when `webhook-signature` is published                                                             |

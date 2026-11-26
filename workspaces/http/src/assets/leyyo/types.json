@@ -2,7 +2,7 @@
   "version": 1,
   "package": {
     "name": "@leyyo/webhook-http",
-    "version": "0.1.0"
+    "version": "0.1.1"
   },
   "packages": {
     "leyyo.http": "@leyyo/common-http",
@@ -10,7 +10,7 @@
   },
   "versions": {
     "@leyyo/common-http": "2.0.54",
-    "@leyyo/webhook-types": "0.1.0"
+    "@leyyo/webhook-types": "0.1.1"
   },
   "types": {
     "leyyo.webhook.http.WebhookControllerOptions": {
@@ -51,6 +51,9 @@
     },
     "leyyo.webhook.http.WebhookApi.pause": {
       "output": "leyyo.webhook.WebhookEndpoint"
+    },
+    "leyyo.webhook.http.WebhookApi.publicKeys": {
+      "output": "leyyo.webhook.PublicKeys"
     },
     "leyyo.webhook.http.WebhookApi.remove": {
       "output": "undefined"

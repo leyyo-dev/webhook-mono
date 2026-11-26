@@ -22,8 +22,11 @@ export interface MemoryWebhookReceiver {
   answer: (call: ReceivedWebhook) => MemoryHttpClientReply | Promise<MemoryHttpClientReply>;
   /** The handler of `MemoryHttpClientProvider.create().handle(receiver.handle)`. */
   readonly handle: MemoryHttpClientHandler;
-  /** Checks the signature of a call with the secrets, as a real receiver would. */
-  verify(call: ReceivedWebhook, secrets: readonly string[]): VerifiedWebhook;
+  /**
+   * Checks the signature of a call with the secrets or public keys, as a real receiver would; a
+   * public key (`v2a`) needs the endpoint's id.
+   */
+  verify(call: ReceivedWebhook, secrets: readonly string[], endpointId?: string): VerifiedWebhook;
   /** Forgets the calls and answers 200 again. */
   reset(): void;
 }
@@ -47,8 +50,13 @@ export function memoryWebhookReceiver(): MemoryWebhookReceiver {
       calls.push(call);
       return receiver.answer(call);
     },
-    verify: (call, secrets) =>
-      webhookSignature.verify({ body: call.body, headers: call.headers, secrets }),
+    verify: (call, secrets, endpointId) =>
+      webhookSignature.verify({
+        body: call.body,
+        headers: call.headers,
+        secrets,
+        ...(endpointId === undefined ? {} : { endpointId }),
+      }),
     reset: () => {
       calls.length = 0;
       receiver.answer = OK;

@@ -5,6 +5,7 @@ export type {
   CreatedEndpoint,
   CreateEndpointRequest,
   PauseEndpointRequest,
+  PublicKeys,
   RotatedSecret,
   UpdateEndpointRequest,
   WebhookEndpoint,

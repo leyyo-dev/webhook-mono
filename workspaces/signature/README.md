@@ -91,12 +91,39 @@ The checks, in order, each an error of its own (all 401, `UnauthorizedError`):
 | `WebhookTimestampStaleError`   | the timestamp is no whole number of seconds, or past the tolerance, before or after now |
 | `WebhookSignatureInvalidError` | no `v1` signature matches under any of the secrets (`id` in its params)                 |
 
-- Signatures are compared in constant time. Entries of other versions (`v1a`, ed25519) are skipped
-  for now; a call that carries only those fails.
+- Signatures are compared in constant time. Entries of other versions are skipped; a call that
+  carries only those fails.
 - A header given twice counts by its first value.
 - A secret is taken with or without the `whsec_` prefix. No secret, or one that is not base64, is
   a developer error (`leyyo.webhook.no-secret`, `leyyo.webhook.invalid-secret` with the secret's
   place in the list, never its value).
+
+## Asymmetric signatures (`v2a`)
+
+With an ed25519 key pair the receiver needs no shared secret: the sender keeps `whsk_` and gives
+`whpk_` to everyone, with the id of each endpoint. `v2a` signs the SHA-256 of
+`{endpointId}.{id}.{timestamp}.{body}`; the endpoint id is never sent in the call.
+
+```ts
+const { secretKey, publicKey } = webhookSignature.createKeyPair(); // whsk_..., whpk_...
+const headers = webhookSignature.sign({
+  id: messageId,
+  body,
+  secrets: [endpointSecret, secretKey], // v1,... v2a,...
+  endpointId: 'ep_2fVZdC8Kx9TR4ZoCqHWt3NnLgRb',
+});
+
+webhookSignature.verify({ body, headers, secrets: [publicKey], endpointId }); // the id it was given
+webhookSignature.publicKeyOf(secretKey); // whpk_...
+```
+
+- Keys are `whsk_` and `whpk_` with the base64 of 32 bytes each (the seed and the public key), as
+  in the spec's example, which the tests check byte for byte.
+- A secret and a key pair may sign the same call; a receiver with either passes it.
+- `v2a` needs an endpoint id without a `.`, on both sides (`leyyo.webhook.invalid-endpoint-id`);
+  a public key cannot sign (`leyyo.webhook.sign.public-key`).
+- `v1a`, the earlier asymmetric version without the endpoint id, is deprecated by the spec and not
+  made; its entries are skipped.
 
 ## HMAC helpers
 
@@ -110,7 +137,8 @@ webhookHmac.isFresh(timestamp, 300_000); // whole seconds within the tolerance, 
 
 ## Standards
 
-| Standard                                                 | Where              |
-| -------------------------------------------------------- | ------------------ |
-| [Standard Webhooks](https://www.standardwebhooks.com) v1 | `webhookSignature` |
-| RFC 2104 (HMAC), FIPS 180-4 (SHA-256)                    | `webhookHmac`      |
+| Standard                                                 | Where                            |
+| -------------------------------------------------------- | -------------------------------- |
+| [Standard Webhooks](https://www.standardwebhooks.com) v1 | `webhookSignature` (`v1`, `v2a`) |
+| RFC 8032 (EdDSA, ed25519), RFC 8410                      | `v2a` keys and signatures        |
+| RFC 2104 (HMAC), FIPS 180-4 (SHA-256)                    | `webhookHmac`                    |

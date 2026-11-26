@@ -275,6 +275,14 @@ describe('messages and deliveries', () => {
   });
 });
 
+describe('keys', () => {
+  test('[webhook-t107] public-keys gives the public keys of WEBHOOK_SIGNING_KEYS, none without them', async () => {
+    const none = (await call('GET', '/public-keys')) as Answer<{ publicKeys: string[] }>;
+    assert.equal(none.status, 200);
+    assert.deepEqual(none.body.publicKeys, []);
+  });
+});
+
 describe('setup', () => {
   test('[webhook-t89] WebhookController without ownerOf is a developer error', () => {
     const error = testTool.errorOf(() => WebhookController({} as never)) as DeveloperError;

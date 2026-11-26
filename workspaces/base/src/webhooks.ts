@@ -10,6 +10,7 @@ import {
 import { WebhookSchemaConfig } from './config/webhook-schema.config.ts';
 import { WebhookBodyTooLargeError } from './errors/webhook-body-too-large.error.ts';
 import { WebhookRecordNotFoundError } from './errors/webhook-record-not-found.error.ts';
+import { webhookSignature } from '@leyyo/webhook-signature';
 import { eventTypeTool } from './event-type.tool.ts';
 import type { WebhookHook } from './hook.ts';
 import type {
@@ -122,6 +123,11 @@ export interface Webhooks {
   planSchema(): Promise<readonly string[]>;
   /** Makes the schema of the store (the step `webhook` of `leyyo run core.schema`). */
   applySchema(): Promise<void>;
+  /**
+   * The public keys (`whpk_`) of `WEBHOOK_SIGNING_KEYS`, for the receivers that check `v2a`
+   * signatures with the id of their endpoint; none without the keys.
+   */
+  publicKeys(): readonly string[];
   /** Whether a store was given. */
   readonly isConfigured: boolean;
   /** Only for tests: forgets the store and the hooks, and stops the sender. */
@@ -233,6 +239,10 @@ class WebhooksImpl implements Webhooks {
 
   async listAttempts(deliveryId: string): Promise<readonly WebhookAttemptRecord[]> {
     return (await webhookStoreHolder.open()).listAttempts(deliveryId);
+  }
+
+  publicKeys(): readonly string[] {
+    return webhookSender.signingKeys().map((k) => webhookSignature.publicKeyOf(k));
   }
 
   runDue(at: Date = new Date()): Promise<SendRound> {
