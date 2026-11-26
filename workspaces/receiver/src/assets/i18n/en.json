@@ -1,0 +1,10 @@
+{
+  "leyyo.webhook.receiver.WebhookIdState": {
+    "claimed": "Taken by this call",
+    "running": "Being handled",
+    "done": "Handled"
+  },
+  "leyyo.webhook.receiver.error": {
+    "WebhookInProgressError": "Webhook {{id}} is still being handled"
+  }
+}

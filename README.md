@@ -27,7 +27,9 @@ Workspaces (each versions on its own):
 - `workspaces/types`: `@leyyo/webhook-types`, the types and literal lists shared with front ends
   (`x-js-component`).
 - `workspaces/signature`: `@leyyo/webhook-signature`, signing and verifying webhooks by the
-  Standard Webhooks spec (`x-be-component`).
+  Standard Webhooks spec and the schemes of Stripe, GitHub, Slack and Shopify (`x-be-component`).
+- `workspaces/receiver`: `@leyyo/webhook-receiver`, `@VerifyWebhook` for routes of
+  `@leyyo/server` that receive webhooks (`x-be-component`).
 
 - `workspaces/base`: `@leyyo/webhook`, endpoints, messages and the sender, with a memory store, a
   memory receiver and the shared store suite under `/testing` (`x-be-component`).

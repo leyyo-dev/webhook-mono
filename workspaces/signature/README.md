@@ -129,6 +129,34 @@ webhookSignature.publicKeyOf(secretKey); // whpk_...
 - `v1a`, the earlier asymmetric version without the endpoint id, is deprecated by the spec and not
   made; its entries are skipped.
 
+## Provider schemes
+
+```ts
+import { webhookSchemes } from '@leyyo/webhook-signature';
+
+const { id, timestampS } = webhookSchemes.verify({
+  scheme: 'stripe', // 'standard' | 'stripe' | 'github' | 'slack' | 'shopify'
+  body: rawBody,
+  headers: req.headers,
+  secrets: [process.env.STRIPE_WEBHOOK_SECRET], // as the provider shows it, used as text
+});
+```
+
+| Scheme     | Header                                                     | Signed content          | Id                     |
+| ---------- | ---------------------------------------------------------- | ----------------------- | ---------------------- |
+| `standard` | `webhook-signature`                                        | see "Receiving"         | `webhook-id`           |
+| `stripe`   | `Stripe-Signature: t=<s>,v1=<hex>`                         | `{t}.{body}`            | none (in the body)     |
+| `github`   | `X-Hub-Signature-256: sha256=<hex>`                        | the body                | `X-GitHub-Delivery`    |
+| `slack`    | `X-Slack-Signature: v0=<hex>`, `X-Slack-Request-Timestamp` | `v0:{timestamp}:{body}` | none                   |
+| `shopify`  | `X-Shopify-Hmac-Sha256: <base64>`                          | the body                | `X-Shopify-Webhook-Id` |
+
+- Each is an HMAC-SHA256 compared in constant time; any of the secrets may match, and any `v1` of
+  Stripe's header. The errors are those of "Receiving" (all 401).
+- Stripe and Slack sign a timestamp, checked against `toleranceMs` (5 minutes by default); GitHub
+  and Shopify sign none, so only their id keeps a replay out (`@VerifyWebhook` of
+  `@leyyo/webhook-receiver`).
+- No secret is `leyyo.webhook.no-secret`, another scheme `leyyo.webhook.unknown-scheme`.
+
 ## HMAC helpers
 
 ```ts
@@ -145,4 +173,4 @@ webhookHmac.isFresh(timestamp, 300_000); // whole seconds within the tolerance, 
 | -------------------------------------------------------- | -------------------------------- |
 | [Standard Webhooks](https://www.standardwebhooks.com) v1 | `webhookSignature` (`v1`, `v2a`) |
 | RFC 8032 (EdDSA, ed25519), RFC 8410                      | `v2a` keys and signatures        |
-| RFC 2104 (HMAC), FIPS 180-4 (SHA-256)                    | `webhookHmac`                    |
+| RFC 2104 (HMAC), FIPS 180-4 (SHA-256)                    | `webhookHmac`, `webhookSchemes`  |

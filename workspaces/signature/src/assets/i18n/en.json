@@ -1,4 +1,11 @@
 {
+  "leyyo.webhook.signature.WebhookScheme": {
+    "standard": "Standard Webhooks",
+    "stripe": "Stripe",
+    "github": "GitHub",
+    "slack": "Slack",
+    "shopify": "Shopify"
+  },
   "leyyo.webhook.signature.error": {
     "WebhookHeaderAbsentError": "Webhook header {{header}} is absent",
     "WebhookSignatureInvalidError": "Webhook signature does not match",

@@ -1,0 +1,152 @@
+import { defineInterceptor, DeveloperError, type HandlerContext } from '@leyyo/core';
+import { HTTP_REQUEST } from '@leyyo/server';
+import {
+  WebhookSignatureInvalidError,
+  webhookSchemes,
+  type WebhookScheme,
+} from '@leyyo/webhook-signature';
+import { WebhookInProgressError } from './errors/webhook-in-progress.error.ts';
+import { memoryWebhookIdStore, type WebhookIdStore } from './webhook-id-store.ts';
+
+/** How long a handled id is kept by default: 24 hours, longer than the retries of the senders. */
+export const WEBHOOK_KEEP_MS = 86_400_000;
+
+/** How long a call holds its id while it runs, at most: 5 minutes. */
+const RUNNING_MS = 300_000;
+
+/** The secrets of a route: a list, or a function that reads them (from config) on every call. */
+export type WebhookSecrets =
+  readonly string[] | (() => readonly string[] | Promise<readonly string[]>);
+
+/** The options of `@VerifyWebhook`. */
+export interface VerifyWebhookOptions {
+  /** How the sender signs; `standard` (Standard Webhooks) by default. */
+  readonly scheme?: WebhookScheme;
+  /**
+   * The secrets the sender may sign with; two during a rotation. A function reads them on every
+   * call, so a secret from config takes effect without a restart:
+   * `secrets: () => [config.get(BillingConfig).stripeWebhookSecret]`.
+   */
+  readonly secrets: WebhookSecrets;
+  /** The id of the endpoint, for `standard` with a public key (`v2a`). */
+  readonly endpointId?: string;
+  /** How far a signed timestamp may be from now, either way; 5 minutes by default. */
+  readonly toleranceMs?: number;
+  /**
+   * Where the ids of handled messages are kept, so a message runs once; a memory store of the pod
+   * by default, `false` to run every call. Only schemes that send an id use it: `standard`,
+   * `github`, `shopify`.
+   */
+  readonly ids?: WebhookIdStore | false;
+  /** How long a handled id is kept; `WEBHOOK_KEEP_MS` (24 hours) by default. */
+  readonly keepMs?: number;
+}
+
+/** The work of `@VerifyWebhook`: the signature first, then the message once. */
+class WebhookGate {
+  /** The memory store of the pod, made on the first route that needs it. */
+  private _podIds: WebhookIdStore | undefined;
+
+  /** Verifies the call, then runs it once per message id. */
+  async run(
+    ctx: HandlerContext,
+    options: VerifyWebhookOptions,
+    call: () => Promise<unknown>,
+  ): Promise<unknown> {
+    const request = ctx.find(HTTP_REQUEST);
+    if (request?.rawBody === undefined) {
+      // Not over HTTP, or a body without raw bytes (multipart): nothing to verify, never run.
+      throw new WebhookSignatureInvalidError();
+    }
+    const scheme = options.scheme ?? 'standard';
+    const secrets =
+      typeof options.secrets === 'function' ? await options.secrets() : options.secrets;
+    const { id } = webhookSchemes.verify({
+      scheme,
+      body: request.rawBody,
+      headers: request.headers,
+      secrets,
+      ...(options.endpointId === undefined ? {} : { endpointId: options.endpointId }),
+      ...(options.toleranceMs === undefined ? {} : { toleranceMs: options.toleranceMs }),
+    });
+    const ids = options.ids === false ? undefined : (options.ids ?? this._pod());
+    if (id === undefined || ids === undefined) {
+      return call();
+    }
+    return this._once({ ids, key: `${scheme}:${request.path}:${id}`, id }, options, call);
+  }
+
+  /** Runs a message once: a handled one answers without the handler, a running one 409. */
+  private async _once(
+    { ids, key, id }: { readonly ids: WebhookIdStore; readonly key: string; readonly id: string },
+    options: VerifyWebhookOptions,
+    call: () => Promise<unknown>,
+  ): Promise<unknown> {
+    const state = await ids.claim(key, RUNNING_MS);
+    if (state === 'done') {
+      // Handled already: the sender did not see the answer; it gets one, the handler runs once.
+      return undefined;
+    }
+    if (state === 'running') {
+      throw new WebhookInProgressError({ id });
+    }
+    let result: unknown;
+    try {
+      result = await call();
+    } catch (e) {
+      await ids.release(key);
+      throw e;
+    }
+    await ids.complete(key, options.keepMs ?? WEBHOOK_KEEP_MS);
+    return result;
+  }
+
+  /** The memory store of the pod. */
+  private _pod(): WebhookIdStore {
+    this._podIds ??= memoryWebhookIdStore();
+    return this._podIds;
+  }
+}
+
+const webhookGate = new WebhookGate();
+
+const def = defineInterceptor<VerifyWebhookOptions>({
+  fqn: 'leyyo.webhook.VerifyWebhook',
+  contexts: ['http'],
+  // The signature is the call's credential: the route needs no other security.
+  tags: ['security'],
+  // Around the checks and the input pipeline: nothing reads a call before its signature holds.
+  wraps: 'call',
+  validate: (options) => {
+    const given = options as Partial<VerifyWebhookOptions> | undefined;
+    const secrets: unknown = given?.secrets;
+    if (typeof secrets !== 'function' && !Array.isArray(secrets)) {
+      throw new DeveloperError(
+        'leyyo.webhook.receiver.no-secrets',
+        '@VerifyWebhook(...) needs options.secrets',
+        {
+          hint: 'The signature of a webhook is checked with the secrets the sender signs with.',
+          fix: '@VerifyWebhook({ secrets: () => [config.get(HooksConfig).secret] })',
+        },
+      );
+    }
+  },
+  callback: (
+    ctx: HandlerContext,
+    options: VerifyWebhookOptions,
+    call: () => Promise<unknown>,
+  ): Promise<unknown> => webhookGate.run(ctx, options, call),
+});
+
+/**
+ * Takes a route only for webhooks signed by their sender: `@VerifyWebhook({ scheme, secrets })`.
+ * It checks the signature over the raw body of the call (`HttpRequest.rawBody`) before the other
+ * checks and the input pipeline, so a forged or changed call never reaches the handler (401:
+ * `WebhookHeaderAbsentError`, `WebhookTimestampStaleError`, `WebhookSignatureInvalidError` of
+ * `@leyyo/webhook-signature`). With an id in the call (`standard`, `github`, `shopify`) it runs a
+ * message once: a repeat of a handled message is answered without running the handler, one still
+ * running answers 409 (`WebhookInProgressError`), and a failed handler frees the id for the next
+ * try. It is the route's security (tag `security`); on an application with security for every
+ * route, put `@Public()` next to it. The route returns nothing: a repeat answers without a body.
+ */
+export const VerifyWebhook = def.factory((options: VerifyWebhookOptions) => def.decorate(options));

@@ -1,8 +1,8 @@
 import { createPublicKey, type KeyObject } from 'node:crypto';
 import { DeveloperError } from '@leyyo/core';
-import { WebhookHeaderAbsentError } from './errors/webhook-header-absent.error.ts';
 import { WebhookSignatureInvalidError } from './errors/webhook-signature-invalid.error.ts';
 import { WebhookTimestampStaleError } from './errors/webhook-timestamp-stale.error.ts';
+import { webhookHeaderReader } from './webhook-header-reader.ts';
 import { webhookHmac } from './webhook-hmac.ts';
 import { webhookKeyTool, type WebhookKeyPair } from './webhook-key.tool.ts';
 
@@ -240,13 +240,7 @@ class WebhookSignatureImpl implements WebhookSignature {
 
   /** A header by its name in any case; `WebhookHeaderAbsentError` when it is missing or empty. */
   private _headerOf(headers: WebhookHeaderSource, name: keyof WebhookHeaders): string {
-    const entries = Object.entries(headers) as [string, string | readonly string[] | undefined][];
-    const raw = entries.find(([k]) => k.toLowerCase() === name)?.[1];
-    const value = (typeof raw === 'string' ? raw : raw?.[0])?.trim();
-    if (value === undefined || value === '') {
-      throw new WebhookHeaderAbsentError({ header: name });
-    }
-    return value;
+    return webhookHeaderReader.get(headers, name);
   }
 
   /** The base64 parts of the entries of a version in a `webhook-signature` header. */

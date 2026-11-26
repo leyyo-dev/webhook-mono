@@ -24,6 +24,7 @@
   "workspaces": [
     "workspaces/types",
     "workspaces/signature",
+    "workspaces/receiver",
     "workspaces/base",
     "workspaces/sql",
     "workspaces/document",

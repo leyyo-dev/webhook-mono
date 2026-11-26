@@ -30,14 +30,15 @@ Why not leyyo's hooks: they are pulled by a leyyo application and carry metadata
 
 ## 2. Packages
 
-| Workspace              | Package                    | Role                                                                                                                                               |
-| ---------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspaces/signature` | `@leyyo/webhook-signature` | sign and verify by the Standard Webhooks spec, the HMAC helpers; light, no store and no HTTP (section 3)                                           |
-| `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver and the shared store suite under `/testing` |
-| `workspaces/sql`       | `@leyyo/webhook-sql`       | the store on a connection of `@leyyo/sql`                                                                                                          |
-| `workspaces/document`  | `@leyyo/webhook-document`  | the store on a store of `@leyyo/document`                                                                                                          |
-| `workspaces/http`      | `@leyyo/webhook-http`      | the management routes as a contract of `@leyyo/common-http` (section 10)                                                                           |
-| `workspaces/types`     | `@leyyo/webhook-types`     | with `webhook-http` only: the shapes of its answers, for front ends (`mon.2.1`)                                                                    |
+| Workspace              | Package                    | Role                                                                                                                                                              |
+| ---------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspaces/signature` | `@leyyo/webhook-signature` | sign and verify by the Standard Webhooks spec, verify the schemes of Stripe, GitHub, Slack and Shopify, the HMAC helpers; light, no store and no HTTP (section 3) |
+| `workspaces/receiver`  | `@leyyo/webhook-receiver`  | `@VerifyWebhook` on routes of `@leyyo/server`: the signature over the raw body before anything else, a message run once (section 9)                               |
+| `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver and the shared store suite under `/testing`                |
+| `workspaces/sql`       | `@leyyo/webhook-sql`       | the store on a connection of `@leyyo/sql`                                                                                                                         |
+| `workspaces/document`  | `@leyyo/webhook-document`  | the store on a store of `@leyyo/document`                                                                                                                         |
+| `workspaces/http`      | `@leyyo/webhook-http`      | the management routes as a contract of `@leyyo/common-http` (section 10)                                                                                          |
+| `workspaces/types`     | `@leyyo/webhook-types`     | with `webhook-http` only: the shapes of its answers, for front ends (`mon.2.1`)                                                                                   |
 
 - All are `x-be-component` (`web.1.6`: no front end runs this code). `webhook-signature` is a light
   workspace of its own (`mon.3.11`): receivers (leyyo/server-mono, leyyo/payment-mono,
@@ -203,12 +204,26 @@ metadata service, the cluster's services, localhost.
 
 ## 9. Receiving
 
-- The route and the raw body are server-37 (leyyo/server-mono): a decorator that checks with
-  `webhookSignature.verify` before the handler, with the secret from config, the time window, and
-  `webhook-id` kept for `toleranceMs` × 2 (a cache key) so a replayed call is answered `200` and not
-  handled again.
-- A driver with its own scheme (Stripe, PayPal, Twilio, GitHub, ...) keeps its check and uses
-  `webhookHmac` for the parts.
+- `@leyyo/server` gives every handler the bytes of the body as they came
+  (`HttpRequest.rawBody`, all providers; not for multipart), server-37.
+- `@VerifyWebhook({ scheme, secrets, ids })` of `@leyyo/webhook-receiver` is an interceptor that
+  wraps the whole call (`wraps: 'call'`), tagged `security`: it verifies with
+  `webhookSchemes.verify` before the other checks and the input pipeline, so a forged call is
+  refused (401) before anything reads it. `secrets` may be a function, read on every call, so a
+  secret from config changes without a restart.
+- A message runs once by its id (`standard`: `webhook-id`, `github`: `X-GitHub-Delivery`,
+  `shopify`: `X-Shopify-Webhook-Id`): the id is claimed in a `WebhookIdStore` before the handler
+  (at most 5 minutes), marked done after it (kept 24 hours, longer than the retries of the
+  senders) and freed when it fails. A repeat of a done message answers without running the
+  handler, so the sender stops retrying; a repeat of a running one answers 409
+  (`WebhookInProgressError`), so it tries later. The id is not kept for `toleranceMs` alone, as
+  first planned: a sender retries for hours with new timestamps and the same id.
+- The default store is in memory, per pod. Several pods share a store the application gives
+  (Redis, a SQL table); `false` turns it off. Stripe (the id is in the body) and Slack (none) have
+  no id: their handlers dedupe by the event id themselves.
+- The provider schemes live in `webhookSchemes` of `@leyyo/webhook-signature`, on
+  `webhookHmac`. leyyo/payment-mono's drivers keep their own checks (their schemes carry more:
+  PayPal's certificate, Adyen's HMAC over fields); they use `webhookHmac` for the parts.
 
 ## 10. Management routes
 
