@@ -2,7 +2,7 @@
   "version": 1,
   "package": {
     "name": "@leyyo/webhook-http",
-    "version": "0.1.2"
+    "version": "0.1.4"
   },
   "packages": {
     "leyyo.http": "@leyyo/common-http",
@@ -10,7 +10,7 @@
   },
   "versions": {
     "@leyyo/common-http": "2.0.54",
-    "@leyyo/webhook-types": "0.1.1"
+    "@leyyo/webhook-types": "0.1.3"
   },
   "types": {
     "leyyo.webhook.http.WebhookControllerOptions": {
