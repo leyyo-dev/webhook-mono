@@ -1,0 +1,67 @@
+{
+  "name": "@leyyo/webhook-mono",
+  "description": "Webhooks of the Leyyo platform: sending events to URLs that users register, and checking the signatures of received ones",
+  "private": true,
+  "keywords": [
+    "leyyo",
+    "monorepo",
+    "typescript",
+    "x-monorepo"
+  ],
+  "homepage": "https://github.com/leyyo-dev/webhook-mono#readme",
+  "bugs": {
+    "url": "https://github.com/leyyo-dev/webhook-mono/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leyyo-dev/webhook-mono.git"
+  },
+  "license": "ISC",
+  "author": {
+    "name": "Mustafa Yelmer"
+  },
+  "type": "module",
+  "workspaces": [
+    "workspaces/signature"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:dist": "vitest run --mode dist",
+    "check": "npm run x:type && npm run lint && npm run format && npm run knip && npm run test",
+    "fix": "npm run format:fix && npm run lint:fix",
+    "clean": "npm run clean --workspaces",
+    "knip": "knip",
+    "prepare": "git config core.hooksPath .githooks || exit 0",
+    "x:type": "tsc -p tsconfig.json && npm run x:type --workspaces"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@leyyo/build": "^2.0.35",
+    "@leyyo/cli-eslint": "^2.0.40",
+    "@types/node": "^24.19.4",
+    "@vitest/coverage-v8": "^5.0.5",
+    "@vitest/eslint-plugin": "^1.6.28",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.13.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-jsdoc": "^65.4.2",
+    "knip": "^6.43.0",
+    "prettier": "^3.9.10",
+    "rimraf": "^6.1.3",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.0",
+    "vite": "^8.3.5",
+    "vitest": "^5.0.5"
+  }
+}

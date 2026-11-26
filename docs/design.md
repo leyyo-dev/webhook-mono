@@ -1,0 +1,224 @@
+# Design
+
+Designed on 2026-11-26. Built: `@leyyo/webhook-signature` (section 3) and the address guard of
+`@leyyo/http` (`addressGuard`, section 7), 2026-11-26, neither published yet. Left: webhook-2 to
+webhook-5 in leyyo/common-mono `docs/todo.md`. The decisions of section 12 were taken on 2026-11-26
+(the user: the recommendations as written).
+
+## 1. What it is
+
+Webhooks: HTTP calls a service makes to URLs its users registered, when something happens on its
+side ("an invoice was paid"), and the check of such calls when a service receives them.
+
+| Need                                                                  | Where                        |
+| --------------------------------------------------------------------- | ---------------------------- |
+| Tell outside systems about events, at URLs they registered            | this monorepo (sending)      |
+| Check the signature of a webhook a service receives                   | this monorepo (signature)    |
+| The route that receives it (raw body, a decorator)                    | leyyo/server-mono, server-37 |
+| Events between services of one system                                 | leyyo/broker-mono            |
+| A library telling a central application what its instances do (hooks) | `@leyyo/core` hooks          |
+
+Why not the broker: the receivers are outside, speak only HTTP, sign nothing back, are slow or down
+for hours, and each of them registers its own URL, events and secret. Why not a job queue: the
+deliveries of an endpoint must be listed, replayed and paused together, which a queue cannot query.
+Why not leyyo's hooks: they are pulled by a leyyo application and carry metadata only.
+
+## 2. Packages
+
+| Workspace              | Package                    | Role                                                                                                                                               |
+| ---------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspaces/signature` | `@leyyo/webhook-signature` | sign and verify by the Standard Webhooks spec, the HMAC helpers; light, no store and no HTTP (section 3)                                           |
+| `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver and the shared store suite under `/testing` |
+| `workspaces/sql`       | `@leyyo/webhook-sql`       | the store on a connection of `@leyyo/sql`                                                                                                          |
+| `workspaces/document`  | `@leyyo/webhook-document`  | the store on a store of `@leyyo/document`                                                                                                          |
+| `workspaces/http`      | `@leyyo/webhook-http`      | later: the management routes as a contract of `@leyyo/common-http` (section 10)                                                                    |
+| `workspaces/types`     | `@leyyo/webhook-types`     | with `webhook-http` only: the shapes of its answers, for front ends (`mon.2.1`)                                                                    |
+
+- All are `x-be-component` (`web.1.6`: no front end runs this code). `webhook-signature` is a light
+  workspace of its own (`mon.3.11`): receivers (leyyo/server-mono, leyyo/payment-mono,
+  leyyo/sms-mono) need it without the sender, its store and its runner. The base depends on it.
+- The stores follow leyyo/delayed-mono: they build on the base package of their kind, never on a
+  driver, and take the connection the application attached (`g:prv.6.3`): `sqlWebhookStore('main')`.
+  No store on a cache: a lost delivery is an event the receiver never hears of (`g:cas.1.3`).
+- No `webhook-contracts` until two backend workspaces share runtime code (`mon.2.2.5` does not apply,
+  as in the other library monorepos).
+
+## 3. Signature
+
+The Standard Webhooks spec (<https://www.standardwebhooks.com>), used by Svix, Resend, Clerk and
+others; any receiver with one of their libraries checks leyyo's calls.
+
+- Headers: `webhook-id` (the message id, the same on every try), `webhook-timestamp` (Unix seconds of
+  this try) and `webhook-signature`: `v1,<base64 HMAC-SHA256 of "{id}.{timestamp}.{body}">`.
+- Secrets are `whsec_<base64 of 24 to 64 random bytes>`. During a rotation both secrets sign and the
+  header holds both signatures, separated by a space; the old one stops after `rotationMs` (24 h).
+- Asymmetric signing (`v1a`, ed25519) is left for later (section 12).
+
+```ts
+const headers = webhookSignature.sign({ id, timestampS, body, secrets }); // the three headers
+webhookSignature.verify({ body, headers, secrets, toleranceMs: 300_000 }); // throws, or returns
+```
+
+- `verify` takes the raw body (bytes or the exact string), never a parsed object. It compares in
+  constant time, accepts when any signature matches any secret, and refuses a timestamp outside
+  `toleranceMs` (5 min) on either side.
+- Errors, one class per kind (`err.1.2`): `WebhookHeaderAbsentError({ header })`,
+  `WebhookTimestampStaleError({ timestampS, toleranceMs })`, `WebhookSignatureInvalidError`; all 401.
+  The message id for idempotency is the receiver's job (server-37 keeps it).
+- `webhookHmac` holds the HMAC helpers that the provider-specific schemes need (an HMAC over chosen
+  parts, hex or base64, constant-time compare, a freshness check). `paymentWebhookTool` of
+  `@leyyo/payment` is the same thing today and moves here; the schemes of Stripe, PayPal, Twilio, ...
+  stay in their own drivers, which know their headers.
+
+## 4. The model
+
+| Record   | Fields                                                                                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| endpoint | `id`, `owner`, `url`, `types` (filters), `secrets` (current, previous with its end), `status`, `pausedUntil`, `failureStreak`, `description`, `createdAt`, `updatedAt` |
+| message  | `id`, `owner`, `type`, `data`, `key` (optional), `createdAt`                                                                                                           |
+| delivery | `id`, `messageId`, `endpointId`, `status`, `attempt`, `nextAt`, `claimedBy`, `claimedUntil`, `lastStatus`, `lastError`, `doneAt`                                       |
+| attempt  | `deliveryId`, `attempt`, `at`, `durationMs`, `status` (the HTTP status or none), `error`, `responseHead` (first 1 KiB); kept `attemptTtlMs` (7 days)                   |
+
+- `owner` is the opaque id of whoever owns the endpoints (a tenant, an app, a user); `emit` reaches
+  only the endpoints of its owner. One service with no owners passes one constant.
+- Event types are `<domain>.<event-name>`, kebab-case segments, past tense, like broker topics
+  (`g:nam.9.1`, `g:nam.9.5`): `invoices.invoice-paid`. A filter is a type, a domain with `*`
+  (`invoices.*`) or `*`.
+- `status` of an endpoint: `active`, `paused` (until `pausedUntil`), `disabled` (by its owner, or by
+  the sender after a `410 Gone` or a long failure, section 6).
+- `status` of a delivery: `pending`, `succeeded`, `failed` (tries left, waits for `nextAt`), `dead`
+  (no tries left; replay only).
+
+## 5. Use
+
+```ts
+webhooks.use(sqlWebhookStore('main')); // once, before the start
+
+const { endpoint, secret } = await webhookEndpoints.create({
+  owner: orgId,
+  url: 'https://example.com/hooks/leyyo',
+  types: ['invoices.*'],
+}); // the secret is returned here once, never read back
+await webhookEndpoints.rotateSecret(endpoint.id); // the new one, once; the old signs for rotationMs
+await webhookEndpoints.pause(endpoint.id); // resume, disable, update, remove alike
+
+const { messageId, deliveries } = await webhooks.emit({
+  owner: orgId,
+  type: 'invoices.invoice-paid',
+  data: { invoiceId, amount },
+  key: `invoice-paid:${invoiceId}`, // optional; a second emit with the key is skipped
+});
+await webhooks.replay(messageId, { endpointId }); // a new delivery, the same webhook-id
+```
+
+- The body is the envelope of the spec: `{ "type", "timestamp", "data" }`, JSON. `data` is the
+  caller's object; it is never masked or reshaped, so the caller sends only what the receiver may see.
+- **Fan-out at emit.** `emit` writes the message and one delivery per active or paused endpoint of
+  the owner whose filters match, in one store write. An endpoint created later does not get older
+  messages; one paused now gets them when it resumes.
+- **Atomic with a record write.** `emit` does not join the caller's transaction. A webhook that must
+  leave exactly when a record changes is emitted from the record's event through the outbox of
+  `@leyyo/entity` (a handler of its relay); the relay delivers at least once, so the handler passes
+  the event id as `key` and a repeated event emits nothing.
+- `emit` checks `type` and the size of the body (`maxBodyBytes`, 256 KiB) and fails with
+  `WebhookBodyTooLargeError`; it never calls a receiver itself.
+
+## 6. The sender
+
+- Every pod may run one, like the runner of leyyo/delayed-mono: every `intervalMs` (1000) it reads
+  the due deliveries (`pending` or `failed` with `nextAt <= now`, endpoint `active`) by `nextAt`, at
+  most `batchSize`, and claims each under the store's CAS (`claimedBy`, `claimedUntil`, `leaseMs`).
+- It calls through `@leyyo/http` with `addressGuard` (section 7): an `HttpClient` has one
+  `baseUrl` and sends the correlation id, the baggage and a token by default, so the sender either
+  makes a client per endpoint with `shouldSendToken`, `shouldSendCorrelationId` and
+  `shouldPropagate` off, or hands its request to the provider of the `http-client` area
+  (`HttpClientRequest.addressGuard`); which one is settled when webhook-2 is built. `POST`, the
+  three headers,
+  `content-type: application/json`, `user-agent` from config, `timeoutMs` (15 s), no redirects, the
+  answer read up to 1 KiB.
+- **Success** is a 2xx. **At least once**: a pod that dies after the call but before the write sends
+  it again; the receiver dedupes by `webhook-id`.
+- **Retries** follow `schedule`, the waits after each failed try. Default: now, 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h (8 tries over about a
+  day; Svix's, as the spec sets no schedule), each with ±10 % jitter. A `429` or `503` with `Retry-After` waits that long, at most the
+  next step of the schedule × 2. After the last try the delivery is `dead`.
+- **Not retried:** `410 Gone` disables the endpoint at once; a URL the guard refuses is `dead` at
+  once (the endpoint stays, its owner fixes it).
+- **Endpoint health.** `failureStreak` counts dead deliveries in a row and resets on any success.
+  At `pauseAfter` (3) the endpoint is `paused` for `pauseMs` (30 min); its deliveries wait and are
+  not tried. At `disableAfterMs` (5 days) of failure with no success the endpoint is `disabled`.
+  Both raise a local event (`@leyyo/app-events`: `webhook.endpoint-paused`,
+  `webhook.endpoint-disabled`) so the service can tell the owner.
+- **Order** is not kept: a retry may arrive after a later message. Receivers that need order read
+  `timestamp` or fetch the current state; the README says so.
+- **Concurrency** per endpoint is capped (`perEndpoint`, 4), so one slow receiver neither takes all
+  the sender's slots nor gets flooded.
+- Metrics (`g:nam.10`): `webhook_deliveries_total{result}`, `webhook_delivery_duration_seconds`,
+  `webhook_deliveries_due` (a gauge); never the URL or the owner as a label.
+
+## 7. Address guard (SSRF)
+
+The URL comes from a user, so the sender would otherwise call any host its pod can reach: the cloud
+metadata service, the cluster's services, localhost.
+
+- On create and update: `https` only (`http` only with `allowHttp`, for local development), no user
+  or password in the URL, a host name or a public IP, ports 443, 80 and 1024–65535.
+- On every call, after DNS: every resolved address must be public; refused are loopback,
+  private (RFC 1918, `fc00::/7`), link-local (`169.254.0.0/16`, `fe80::/10`, the metadata address),
+  CGNAT (`100.64.0.0/10`), multicast, unspecified, documentation and benchmark ranges, and IPv4
+  mapped in IPv6. The socket connects to the address that was checked (no second lookup), so DNS
+  rebinding cannot swap it. `WebhookAddressRefusedError({ host, address })`.
+- `allowHosts` (config) lets chosen internal hosts through, for a service whose receivers are inside.
+- The check at connect time lives in leyyo/http-mono (built 2026-11-26): `addressGuard` of an
+  `HttpClient` (or of an `HttpClientRequest`), `HttpClientAddressRefusedError` (403, never tried
+  again), `allowHosts`; the undici, axios, got and superagent providers connect through its lookup,
+  fetch and ky refuse a guarded request. This monorepo never opens sockets of its own. The URL rules
+  of the first bullet (https, ports, no credentials) are this monorepo's, checked when an endpoint
+  is saved.
+
+## 8. Secrets
+
+- Created by the sender (`node:crypto`, 32 bytes), returned once, never in a list or a read.
+- The store keeps them protected by `@leyyo/protect` (a peer of `@leyyo/webhook`), purpose
+  `leyyo.webhook.endpoint-secret`: encrypted and authenticated with its key ring, which rotates and
+  can be revoked. The sender needs the plain secret to sign, and a dump of the store must not sign
+  for anyone. No key of its own (an earlier draft had `WEBHOOK_SECRET_KEY`; protect-mono does it).
+- Rotation: section 3.
+
+## 9. Receiving
+
+- The route and the raw body are server-37 (leyyo/server-mono): a decorator that checks with
+  `webhookSignature.verify` before the handler, with the secret from config, the time window, and
+  `webhook-id` kept for `toleranceMs` × 2 (a cache key) so a replayed call is answered `200` and not
+  handled again.
+- A driver with its own scheme (Stripe, PayPal, Twilio, GitHub, ...) keeps its check and uses
+  `webhookHmac` for the parts.
+
+## 10. Management routes (later)
+
+`@leyyo/webhook-http`: the endpoints (list, create, read, update, pause, resume, disable, remove,
+rotate the secret, send a test message), the messages and deliveries of an endpoint with their
+attempts, and replay; lists by `g:pag`. The owner comes from the call and is checked by the
+service's security (`@leyyo/security`), never from the body. The screens are not leyyo's business.
+
+## 11. Testing
+
+- The memory store and the shared store suite under `@leyyo/webhook/testing` (`prv.6.8`,
+  `prv.6.11`).
+- A memory receiver (`prv.6.10`): an `http-client` stand-in that keeps every call, checks its
+  signature, and answers what the test tells it (a status, a delay, `Retry-After`), so the retries,
+  the pause and `410` run without a network.
+- The sender's clock is injectable, so the schedule runs in a test without waiting.
+
+## 12. Decisions (the user, 2026-11-26)
+
+| #   | Question                                                                                         | Decision                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| 1   | The default retry schedule: Svix's (8 tries, about a day) or a short one (3 tries: 1 min, 5 min) | Svix's; a receiver down for an hour still gets its messages; a short one is a config                   |
+| 2   | Pause and disable: `pauseAfter` 3 dead deliveries, `pauseMs` 30 min, `disableAfterMs` 5 days     | as written                                                                                             |
+| 3   | The address guard in leyyo/http-mono (`addressGuard`) before this monorepo is built              | yes; without it the sender is an open SSRF                                                             |
+| 4   | Asymmetric signing (`v1a`, ed25519) now or later                                                 | later; HMAC is what receivers' libraries check by default                                              |
+| 5   | `owner` as one opaque string, or the isolation of `@leyyo/entity`                                | an opaque string; the service maps its tenant to it                                                    |
+| 6   | Secrets encrypted in the store, or plain                                                         | encrypted, by `@leyyo/protect`                                                                         |
+| 7   | Move `paymentWebhookTool` of `@leyyo/payment` into `webhookHmac`                                 | yes, when `webhook-signature` is published                                                             |
+| 8   | `@leyyo/webhook-http` and `@leyyo/webhook-types` in the first release                            | no; after the sender runs in a service                                                                 |
+| 9   | A broker as the input (`emit` from a topic, the sender as a consumer group) besides the store    | no; the entity outbox covers atomic emits, and the store is still needed for retries, pause and replay |
