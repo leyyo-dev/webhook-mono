@@ -117,7 +117,10 @@ class WebhookSenderImpl implements WebhookSender {
   private _round: Promise<unknown> | undefined;
   private _lastPruneMs = 0;
   /** The name of this pod in the claims. */
-  private readonly _owner = `${systemInfo.hostname}:${String(process.pid)}`;
+  private readonly _owner =
+    systemInfo.pid === undefined
+      ? systemInfo.instance
+      : `${systemInfo.instance}:${String(systemInfo.pid)}`;
 
   get isStarted(): boolean {
     return this._isStarted;

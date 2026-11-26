@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Webhooks of the Leyyo platform: endpoints that users register, signed deliveries with retries, pauses and replays, in a store the application attaches",
   "keywords": [
     "leyyo",
@@ -66,7 +66,7 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.97",
+    "@leyyo/core": "^2.0.106",
     "@leyyo/http": "^2.0.29",
     "@leyyo/protect": "^2.0.11",
     "@leyyo/webhook-signature": "^0.1.2",
@@ -74,7 +74,7 @@
     "vitest": "^5.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.97",
+    "@leyyo/core": "^2.0.106",
     "@leyyo/http": "^2.0.29",
     "@leyyo/protect": "^2.0.11",
     "@leyyo/webhook-signature": "*",
