@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-document",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The store of @leyyo/webhook on a document store of @leyyo/document: endpoints, messages, deliveries and attempts in four collections",
   "keywords": [
     "leyyo",
@@ -56,17 +56,17 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^2.0.106",
-    "@leyyo/document": "^2.0.19",
+    "@leyyo/document": "^2.0.24",
     "@leyyo/webhook": "^0.1.0"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.106",
-    "@leyyo/document": "^2.0.19",
+    "@leyyo/document": "^2.0.24",
     "@leyyo/document-cosmos": "^2.0.8",
-    "@leyyo/document-couchbase": "^2.0.7",
-    "@leyyo/document-dynamodb": "^2.0.8",
+    "@leyyo/document-couchbase": "^2.0.10",
+    "@leyyo/document-dynamodb": "^2.0.10",
     "@leyyo/document-firestore": "^2.0.9",
-    "@leyyo/document-mongodb": "^2.0.9",
+    "@leyyo/document-mongodb": "^2.0.12",
     "@leyyo/webhook": "*"
   }
 }

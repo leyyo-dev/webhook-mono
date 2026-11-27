@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-sql",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The store of @leyyo/webhook on a SQL connection of @leyyo/sql: endpoints, messages, deliveries and attempts in four tables",
   "keywords": [
     "leyyo",
@@ -62,7 +62,7 @@
   "devDependencies": {
     "@leyyo/core": "^2.0.106",
     "@leyyo/newsql-cockroachdb": "^2.0.8",
-    "@leyyo/newsql-spanner": "^2.0.13",
+    "@leyyo/newsql-spanner": "^2.0.15",
     "@leyyo/newsql-tidb": "^2.0.9",
     "@leyyo/newsql-yugabytedb": "^2.0.8",
     "@leyyo/sql": "^2.0.21",
