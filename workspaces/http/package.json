@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/webhook-http",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "The management routes of Leyyo webhooks as a contract of @leyyo/common-http: endpoints, their secrets, pauses and tests, messages, deliveries, attempts and replays, for the owner of the call",
   "keywords": [
     "leyyo",
     "webhook",
     "http",
     "routes",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

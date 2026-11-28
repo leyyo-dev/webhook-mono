@@ -1,11 +1,12 @@
 {
   "name": "@leyyo/webhook-types",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The types and literal lists of Leyyo webhooks, shared with front ends: endpoints, messages, deliveries, attempts and the request bodies of their routes",
   "keywords": [
     "leyyo",
     "webhook",
     "types",
+    "stable",
     "typescript",
     "x-js-component",
     "x-mr-child"

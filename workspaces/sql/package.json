@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/webhook-sql",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "The store of @leyyo/webhook on a SQL connection of @leyyo/sql: endpoints, messages, deliveries and attempts in four tables",
   "keywords": [
     "leyyo",
     "webhook",
     "sql",
     "database",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"
