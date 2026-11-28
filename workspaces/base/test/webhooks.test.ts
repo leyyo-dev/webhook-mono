@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { config, type DeveloperError, provider, settings, testResets } from '@leyyo/core';
+import {
+  backgroundWork,
+  config,
+  type DeveloperError,
+  provider,
+  scheduledRounds,
+  settings,
+  testResets,
+} from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { HttpClientAddressRefusedError, HttpClientNetworkError } from '@leyyo/http';
 import { MemoryHttpClientProvider, type MemoryHttpClientReply } from '@leyyo/http/testing';
@@ -86,6 +94,8 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.useRealTimers();
   await webhooks.stop();
+  scheduledRounds.$testReset();
+  backgroundWork.$testReset();
   await testResets.$testRun();
   settings.$testReset();
   provider.$testClear('http-client');
@@ -662,6 +672,51 @@ describe('lifecycle', () => {
     }
     await host.stop();
     assert.equal(receiver.calls.length, 1);
+  });
+
+  test('[webhook-t133] the round leyyo.webhook of scheduledRounds sends for the untimed sender from the start until the drain', async () => {
+    await endpointFor();
+    setSettings({ isTimed: false });
+    await webhooks.emit(paid(1));
+    const host = new WebhookHost();
+    host.schedule();
+    assert.ok(scheduledRounds.names.includes('leyyo.webhook'));
+    await scheduledRounds.run();
+    assert.equal(receiver.calls.length, 0);
+    await host.start();
+    assert.equal((await scheduledRounds.run()).isOk, true);
+    assert.equal(receiver.calls.length, 1);
+    await webhooks.emit(paid(2));
+    await host.stop();
+    await scheduledRounds.run();
+    assert.equal(receiver.calls.length, 1);
+    host.unschedule();
+    assert.ok(!scheduledRounds.names.includes('leyyo.webhook'));
+  });
+
+  test('[webhook-t134] a round of the timer is pending work of backgroundWork until it ends', async () => {
+    vi.useRealTimers();
+    await endpointFor();
+    setSettings({ intervalMs: 60_000 });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    provider.$testClear('http-client');
+    MemoryHttpClientProvider.create()
+      .client({ timeoutMs: 1000 })
+      .handle(async (call) => {
+        await gate;
+        return receiver.handle(call);
+      })
+      .attach();
+    await webhooks.emit(paid());
+    await webhooks.start();
+    await testTool.until(() => backgroundWork.pending === 1);
+    release();
+    await backgroundWork.settle();
+    assert.equal(receiver.calls.length, 1);
+    assert.equal(backgroundWork.pending, 0);
   });
 
   test('[webhook-t57] start refuses no HTTP client, one that cannot guard addresses, and a lease not above the timeout', async () => {

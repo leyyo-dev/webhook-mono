@@ -172,6 +172,13 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
   the sender's slots nor gets flooded.
 - Metrics (`g:nam.10`): `webhook_deliveries_total{result}`, `webhook_delivery_duration_seconds`;
   never the URL or the owner as a label.
+- **A platform cron** (common-1549, 2026-11-28). With `WebhookSettings.isTimed: false` the sender
+  keeps no timer; the round `leyyo.webhook` of core's `scheduledRounds` (added by `WebhookHost` at
+  bootstrap, removed at shutdown) calls `webhooks.tick({ deadline })` at every tick, from the start
+  until the drain. With `isTimed: true` the round does nothing, so a pod's timer and a tick never
+  both run rounds. The tick's claims use the time the round runs, not the tick's planned time.
+- **The stop.** The wait between rounds is `backgroundWork.retryLater` and the round is deferred
+  work, so `lifecycle.stop()` waits for its last writes before the shutdown hooks close the store.
 
 ## 7. Address guard (SSRF)
 

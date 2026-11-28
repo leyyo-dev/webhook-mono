@@ -1,4 +1,5 @@
 import {
+  backgroundWork,
   BaseError,
   config,
   DeveloperError,
@@ -7,6 +8,7 @@ import {
   provider,
   settings,
   systemInfo,
+  type StopWork,
 } from '@leyyo/core';
 import {
   HttpClientAddressRefusedError,
@@ -113,7 +115,8 @@ const emptyRound = (): Record<DeliveryOutcome, number> => ({
 class WebhookSenderImpl implements WebhookSender {
   readonly hooks = new HookSet<WebhookHook>('webhook', '@leyyo/webhook');
   private _isStarted = false;
-  private _timer: NodeJS.Timeout | undefined;
+  /** Cancels the planned round (`backgroundWork.retryLater`). */
+  private _cancelNext: StopWork | undefined;
   private _round: Promise<unknown> | undefined;
   private _lastPruneMs = 0;
   /** The name of this pod in the claims. */
@@ -212,14 +215,14 @@ class WebhookSenderImpl implements WebhookSender {
 
   async stop(): Promise<void> {
     this._isStarted = false;
-    clearTimeout(this._timer);
-    this._timer = undefined;
+    this._cancelNext?.();
+    this._cancelNext = undefined;
     await this._round;
   }
 
   $testReset(): void {
-    clearTimeout(this._timer);
-    this._timer = undefined;
+    this._cancelNext?.();
+    this._cancelNext = undefined;
     this._isStarted = false;
     this._round = undefined;
     this._lastPruneMs = 0;
@@ -249,24 +252,30 @@ class WebhookSenderImpl implements WebhookSender {
     return sender;
   }
 
-  /** Waits `ms` and runs a round; the next wait is 0 after a full batch, else the interval. */
+  /**
+   * Waits `ms` and runs a round; the next wait is 0 after a full batch, else the interval. The wait
+   * is a planned try of `backgroundWork` (unref'd on Node.js, due at the next tick on an isolate),
+   * and the round is deferred work, so the stop of the application waits for its last writes.
+   */
   private _next(ms: number): void {
     if (!this._isStarted) {
       return;
     }
-    this._timer = setTimeout(() => {
+    this._cancelNext = backgroundWork.retryLater('leyyo.webhook.WebhookSender.round', ms, () => {
       const options = settings.get(WebhookSettings);
-      this._round = this.runDue(new Date())
-        .then((round) => {
-          const count = Object.values(round).reduce((sum, i) => sum + i, 0);
+      const round = this.runDue(new Date())
+        .then((done) => {
+          const count = Object.values(done).reduce((sum, i) => sum + i, 0);
           this._next(count >= Math.max(1, options.batchSize) ? 0 : options.intervalMs);
         })
         .catch((e: unknown) => {
           log.warn('a round of webhooks failed; the next one tries again', e);
           this._next(options.intervalMs);
         });
-    }, ms);
-    this._timer.unref();
+      this._round = round;
+      backgroundWork.defer(round);
+      return round;
+    });
   }
 
   /** Removes old attempts every 10 minutes. */

@@ -58,7 +58,10 @@ UndiciProvider.create().client({ timeoutMs: 15_000 }).attach();
 webhooks.use(sqlWebhookStore('main'));
 ```
 
-`WebhookHost` starts the sender when the application gets ready and stops it when it drains.
+`WebhookHost` starts the sender when the application gets ready and stops it when it drains. The
+rounds of the sender's timer are deferred work of `backgroundWork` (`@leyyo/core`), so the stop of
+the application waits for a round's last writes (at most a hook's time) before the shutdown hooks
+close the store.
 
 ## Endpoints
 
@@ -148,8 +151,36 @@ await webhooks.listDeliveries({ endpointId, status: 'dead' }, { limit: 20, offse
 await webhooks.listAttempts(deliveryId);
 ```
 
-On a platform without a long-running process set `isTimed: false` and call
-`webhooks.tick({ deadline })` from its scheduled trigger.
+### A platform cron
+
+On a platform without a long-running process (a function, an edge isolate) set `isTimed: false`.
+`WebhookHost` adds the round `leyyo.webhook` to `scheduledRounds` of `@leyyo/core` at bootstrap
+(and removes it at shutdown); a Workers `scheduled` handler or the entry of a Kubernetes CronJob
+calls only `scheduledRounds.run(...)`, which runs the rounds of every package (the README of
+`@leyyo/core`, "Scheduled entry point"):
+
+```ts
+export default {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if (!config.isLoaded) {
+      config.load({ env });
+      await lifecycle.start();
+    }
+    await scheduledRounds.run({
+      at: new Date(controller.scheduledTime),
+      cron: controller.cron,
+      deadline: new Date(Date.now() + 25_000), // within the trigger's time
+      waitUntil: ctx.waitUntil.bind(ctx),
+    });
+  },
+};
+```
+
+- The round runs `webhooks.tick({ deadline })` only with `isTimed: false`, and only from the start
+  of the sender until its drain; with `isTimed: true` (the default) the sender's own timer runs the
+  rounds and the round does nothing.
+- The claims use the time the round runs, not the planned time of the tick: a delivery due between
+  the two is sent now. What comes due after the tick waits for the next one.
 
 ## Asymmetric signatures
 
@@ -177,26 +208,26 @@ owner as a label.
 
 `WebhookSettings` (`leyyo.webhook.WebhookSettings`), changeable while the application runs:
 
-| Setting          | Default         | What it is                                                |
-| ---------------- | --------------- | --------------------------------------------------------- |
-| `isTimed`        | `true`          | the sender keeps a timer; `false`: a trigger calls `tick` |
-| `intervalMs`     | 1000            | the wait between rounds that found less than a batch      |
-| `batchSize`      | 100             | deliveries a round claims                                 |
-| `concurrency`    | 10              | deliveries a pod sends at the same time                   |
-| `perEndpoint`    | 4               | of them to one endpoint                                   |
-| `leaseMs`        | 60000           | how long a claim holds; above `timeoutMs`                 |
-| `timeoutMs`      | 15000           | the time limit of a call                                  |
-| `schedule`       | Svix's          | the waits after each failed try                           |
-| `jitter`         | 0.1             | the spread of a wait, either way                          |
-| `pauseAfter`     | 3               | dead deliveries in a row before a pause                   |
-| `pauseMs`        | 1800000         | how long the pause lasts                                  |
-| `disableAfterMs` | 432000000       | failing without a success before the endpoint is disabled |
-| `attemptTtlMs`   | 604800000       | how long attempts are kept                                |
-| `maxBodyBytes`   | 262144          | the largest body                                          |
-| `rotationMs`     | 86400000        | how long the previous secret still signs                  |
-| `userAgent`      | `leyyo-webhook` | the `user-agent` of the calls                             |
-| `allowHttp`      | `false`         | `http` endpoints, for local development                   |
-| `allowHosts`     | `[]`            | hosts let through the URL rules and the address guard     |
+| Setting          | Default         | What it is                                                         |
+| ---------------- | --------------- | ------------------------------------------------------------------ |
+| `isTimed`        | `true`          | the sender keeps a timer; `false`: a platform cron runs it (above) |
+| `intervalMs`     | 1000            | the wait between rounds that found less than a batch               |
+| `batchSize`      | 100             | deliveries a round claims                                          |
+| `concurrency`    | 10              | deliveries a pod sends at the same time                            |
+| `perEndpoint`    | 4               | of them to one endpoint                                            |
+| `leaseMs`        | 60000           | how long a claim holds; above `timeoutMs`                          |
+| `timeoutMs`      | 15000           | the time limit of a call                                           |
+| `schedule`       | Svix's          | the waits after each failed try                                    |
+| `jitter`         | 0.1             | the spread of a wait, either way                                   |
+| `pauseAfter`     | 3               | dead deliveries in a row before a pause                            |
+| `pauseMs`        | 1800000         | how long the pause lasts                                           |
+| `disableAfterMs` | 432000000       | failing without a success before the endpoint is disabled          |
+| `attemptTtlMs`   | 604800000       | how long attempts are kept                                         |
+| `maxBodyBytes`   | 262144          | the largest body                                                   |
+| `rotationMs`     | 86400000        | how long the previous secret still signs                           |
+| `userAgent`      | `leyyo-webhook` | the `user-agent` of the calls                                      |
+| `allowHttp`      | `false`         | `http` endpoints, for local development                            |
+| `allowHosts`     | `[]`            | hosts let through the URL rules and the address guard              |
 
 ## In tests
 
