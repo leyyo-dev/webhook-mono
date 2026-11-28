@@ -32,7 +32,9 @@ Workspaces (each versions on its own):
   `@leyyo/server` that receive webhooks (`x-be-component`).
 
 - `workspaces/base`: `@leyyo/webhook`, endpoints, messages and the sender, with a memory store, a
-  memory receiver and the shared store suite under `/testing` (`x-be-component`).
+  memory receiver under `/testing` (`x-be-component`).
+- `workspaces/testing`: `@leyyo/webhook-testing`, the shared store tests on Vitest, a dev dependency
+  of tests only (`x-be-component`).
 
 - `workspaces/sql`: `@leyyo/webhook-sql`, the store on a SQL connection of `@leyyo/sql`
   (`x-be-component`).

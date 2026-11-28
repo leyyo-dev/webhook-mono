@@ -36,8 +36,8 @@ Stability: stable — follows semantic versioning from 1.0.
 
 # @leyyo/webhook-testing
 
-The shared tests of the webhook packages, on Vitest: every package built on `@leyyo/webhook` runs
-them from its own test file against its own connection, so all of them keep the same behaviour.
+The shared tests of the webhook stores, on Vitest: every store built on `@leyyo/webhook` runs them
+from its own test file, so all of them keep the same behaviour.
 
 ```bash
 npm install --save-dev vitest @leyyo/webhook-testing
@@ -45,6 +45,8 @@ npm install --save-dev vitest @leyyo/webhook-testing
 
 ```ts
 import { webhookStoreSuite } from '@leyyo/webhook-testing';
+
+webhookStoreSuite('sql', () => openedStore());
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
@@ -53,4 +55,4 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/webhook/testing`.
 
 ## Exports
 
-- `webhookStoreSuite`
+- `webhookStoreSuite`: the tests every webhook store passes; the factory gives an empty, opened store for every test.

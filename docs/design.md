@@ -34,7 +34,8 @@ Why not leyyo's hooks: they are pulled by a leyyo application and carry metadata
 | ---------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `workspaces/signature` | `@leyyo/webhook-signature` | sign and verify by the Standard Webhooks spec, verify the schemes of Stripe, GitHub, Slack and Shopify, the HMAC helpers; light, no store and no HTTP (section 3) |
 | `workspaces/receiver`  | `@leyyo/webhook-receiver`  | `@VerifyWebhook` on routes of `@leyyo/server`: the signature over the raw body before anything else, a message run once (section 9)                               |
-| `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver and the shared store suite under `/testing`                |
+| `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver under `/testing`                                           |
+| `workspaces/testing`   | `@leyyo/webhook-testing`   | `webhookStoreSuite`, the shared store tests on Vitest; a dev dependency of tests only                                                                             |
 | `workspaces/sql`       | `@leyyo/webhook-sql`       | the store on a connection of `@leyyo/sql`                                                                                                                         |
 | `workspaces/document`  | `@leyyo/webhook-document`  | the store on a store of `@leyyo/document`                                                                                                                         |
 | `workspaces/http`      | `@leyyo/webhook-http`      | the management routes as a contract of `@leyyo/common-http` (section 10)                                                                                          |
@@ -246,8 +247,8 @@ emits with `endpointIds` of `webhooks.emit`, added for it. The screens are not l
 
 ## 11. Testing
 
-- The memory store and the shared store suite under `@leyyo/webhook/testing` (`prv.6.8`,
-  `prv.6.11`).
+- The memory store under `@leyyo/webhook/testing` (`prv.6.8`, `prv.6.11`); the shared store suite
+  (`webhookStoreSuite`) in `@leyyo/webhook-testing`, a dev dependency next to Vitest.
 - A memory receiver (`prv.6.10`): an `http-client` stand-in that keeps every call, checks its
   signature, and answers what the test tells it (a status, a delay, `Retry-After`), so the retries,
   the pause and `410` run without a network.
