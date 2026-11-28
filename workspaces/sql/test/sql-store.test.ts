@@ -40,7 +40,7 @@ webhookStoreSuite('sqlite', async () => {
   return store;
 });
 
-/** A database of the container catalog: its driver, its env prefix and its default port. */
+/** A database of the leyyo catalog: its driver, its env prefix and its default port. */
 interface ServerCase {
   readonly name: string;
   readonly prefix: string;
@@ -55,21 +55,21 @@ const SERVERS: readonly ServerCase[] = [
   {
     name: 'postgres',
     prefix: 'SQL_POSTGRES',
-    port: 5432,
+    port: 35432,
     database: 'leyyo_test',
     attach: (n, o) => SqlPostgres.create(n).configure(o).attach(),
   },
   {
     name: 'mysql',
     prefix: 'SQL_MYSQL',
-    port: 3306,
+    port: 33306,
     database: 'leyyo_test',
     attach: (n, o) => SqlMysql.create(n).configure(o).attach(),
   },
   {
     name: 'mssql',
     prefix: 'SQL_MSSQL',
-    port: 1433,
+    port: 31433,
     database: 'master', // The container's certificate is self-signed.
     attach: (n, o) =>
       SqlMssql.create(n)
@@ -80,28 +80,28 @@ const SERVERS: readonly ServerCase[] = [
   {
     name: 'oracle',
     prefix: 'SQL_ORACLE',
-    port: 1521,
+    port: 31521,
     database: 'FREEPDB1',
     attach: (n, o) => SqlOracle.create(n).configure(o).attach(),
   },
   {
     name: 'cockroachdb',
     prefix: 'NEWSQL_COCKROACHDB',
-    port: 26257,
+    port: 56257,
     database: 'defaultdb',
     attach: (n, o) => NewsqlCockroachdb.create(n).configure(o).attach(),
   },
   {
     name: 'yugabytedb',
     prefix: 'NEWSQL_YUGABYTEDB',
-    port: 5433,
+    port: 35433,
     database: 'yugabyte',
     attach: (n, o) => NewsqlYugabytedb.create(n).configure(o).attach(),
   },
   {
     name: 'tidb',
     prefix: 'NEWSQL_TIDB',
-    port: 4000,
+    port: 34000,
     database: 'test',
     attach: (n, o) => NewsqlTidb.create(n).configure(o).attach(),
   },
@@ -141,7 +141,7 @@ for (const server of SERVERS) {
   });
 }
 
-// Spanner runs on its emulator when SPANNER_EMULATOR_HOST is set (my-spanner-emulator; read by
+// Spanner runs on its emulator when SPANNER_EMULATOR_HOST is set (ly-spanner-emulator; read by
 // the library itself): one table for the file, emptied before each test. The emulator keeps
 // nothing on restart.
 const spannerHost = testTool.envOf('SPANNER_EMULATOR')['host'];
