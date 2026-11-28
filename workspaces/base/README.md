@@ -245,4 +245,4 @@ receiver.verify(receiver.calls[0], [secret]);
 ```
 
 A store of another package runs the shared tests: `webhookStoreSuite('sql', create)` of
-`@leyyo/webhook/testing/suite`.
+`@leyyo/webhook-testing`.

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-sql",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The store of @leyyo/webhook on a SQL connection of @leyyo/sql: endpoints, messages, deliveries and attempts in four tables",
   "keywords": [
     "leyyo",
@@ -72,6 +72,7 @@
     "@leyyo/sql-oracle": "^2.0.13",
     "@leyyo/sql-postgres": "^2.0.13",
     "@leyyo/sql-sqlite": "^2.0.13",
-    "@leyyo/webhook": "*"
+    "@leyyo/webhook": "*",
+    "@leyyo/webhook-testing": "*"
   }
 }

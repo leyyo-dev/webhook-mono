@@ -11,7 +11,7 @@ import { SqlMysql } from '@leyyo/sql-mysql';
 import { SqlOracle } from '@leyyo/sql-oracle';
 import { SqlPostgres } from '@leyyo/sql-postgres';
 import { SqlSqlite } from '@leyyo/sql-sqlite';
-import { webhookStoreSuite } from '@leyyo/webhook/testing/suite';
+import { webhookStoreSuite } from '@leyyo/webhook-testing';
 import { sqlWebhookStore } from '@leyyo/webhook-sql';
 import { testMatch, testTool } from '@leyyo/core/testing';
 

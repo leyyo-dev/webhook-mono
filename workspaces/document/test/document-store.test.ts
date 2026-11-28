@@ -9,7 +9,7 @@ import { dynamodb } from '@leyyo/document-dynamodb/sdk';
 import { DocumentFirestore } from '@leyyo/document-firestore';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 import { DocumentMemory } from '@leyyo/document/testing';
-import { webhookStoreSuite } from '@leyyo/webhook/testing/suite';
+import { webhookStoreSuite } from '@leyyo/webhook-testing';
 import { documentWebhookStore } from '@leyyo/webhook-document';
 
 const KINDS = ['endpoints', 'messages', 'deliveries', 'attempts'] as const;

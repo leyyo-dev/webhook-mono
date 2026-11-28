@@ -6,7 +6,7 @@ import type {
   WebhookEndpointRecord,
   WebhookMessageRecord,
   WebhookStore,
-} from '../../store.ts';
+} from '@leyyo/webhook';
 
 const T0 = new Date('2026-11-26T09:00:00.000Z');
 const at = (seconds: number): Date => new Date(T0.getTime() + seconds * 1000);

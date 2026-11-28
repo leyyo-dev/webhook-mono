@@ -91,6 +91,16 @@ export default defineConfig(
     },
   },
   {
+    // The shared suites of @leyyo/webhook-testing are test sources too (node:assert, $test methods,
+    // native errors standing in for third-party code), like `src/testing` in the recommended config.
+    files: ['workspaces/testing/src/**/*.ts'],
+    rules: {
+      'leyyo/no-native-error': ['error', { allowCreate: true }],
+      'leyyo/no-node-assert': 'off',
+      'leyyo/test-only-call': 'off',
+    },
+  },
+  {
     // Config files work with loosely typed external libraries.
     files: ['**/*.config.ts', 'vitest.shared.ts'],
     rules: {

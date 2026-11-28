@@ -26,6 +26,7 @@
     "workspaces/signature",
     "workspaces/receiver",
     "workspaces/base",
+    "workspaces/testing",
     "workspaces/sql",
     "workspaces/document",
     "workspaces/http"

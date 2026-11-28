@@ -76,7 +76,7 @@ the start where `WEBHOOK_SCHEMA_ON_START` / `SCHEMA_ON_START` says so);
 
 ## Tests
 
-`webhookStoreSuite` of `@leyyo/webhook/testing/suite` runs on the memory store of `@leyyo/document`
+`webhookStoreSuite` of `@leyyo/webhook-testing` runs on the memory store of `@leyyo/document`
 always, and on MongoDB, Couchbase, Firestore, DynamoDB and Cosmos DB when their variables are set
 (`DOCUMENT_MONGODB_URL`, `DOCUMENT_COUCHBASE_URL`, `FIRESTORE_EMULATOR_HOST`,
 `DOCUMENT_DYNAMODB_ENDPOINT`, `DOCUMENT_COSMOS_ENDPOINT`, with the other keys of the leyyo
