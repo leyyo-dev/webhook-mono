@@ -1,5 +1,5 @@
 import { config, logger } from '@leyyo/core';
-import type { StoreValue, StoreWhere } from '@leyyo/entity';
+import type { StoreCondition, StoreOrder, StoreValue } from '@leyyo/entity';
 import {
   RECORD_MAX_LIMIT,
   RecordCollection,
@@ -146,7 +146,7 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
     this.endpoints = RecordCollection.define({
       ...base,
       name: 'endpoints',
-      indexes: [{ name: 'owner', fields: ['owner', 'createdAt'] }],
+      indexes: [{ name: 'owner', fields: ['owner', 'createdAt', 'id'] }],
     });
     this.messages = RecordCollection.define({ ...base, name: 'messages' });
     this.deliveries = RecordCollection.define({
@@ -154,10 +154,10 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
       name: 'deliveries',
       claims: CLAIMS,
       indexes: [
-        { name: 'owner', fields: ['owner', 'createdAt'] },
-        { name: 'endpoint', fields: ['endpointId', 'createdAt'] },
+        { name: 'owner', fields: ['owner', 'createdAt', 'id'] },
+        { name: 'endpoint', fields: ['endpointId', 'createdAt', 'id'] },
         { name: 'message', fields: ['messageId'] },
-        { name: 'status', fields: ['status', 'createdAt'] },
+        { name: 'status', fields: ['status', 'createdAt', 'id'] },
       ],
     });
     this.attempts = RecordCollection.define({
@@ -191,13 +191,13 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
         ', ',
       );
     return Promise.resolve([
-      plan(this.endpoints, ['owner (owner, createdAt)']),
+      plan(this.endpoints, ['owner (owner, createdAt, id)']),
       plan(this.messages, []),
       plan(this.deliveries, [
-        'owner (owner, createdAt)',
-        'endpoint (endpointId, createdAt)',
+        'owner (owner, createdAt, id)',
+        'endpoint (endpointId, createdAt, id)',
         'message (messageId)',
-        'status (status, createdAt)',
+        'status (status, createdAt, id)',
         'due (dueAt)',
       ]),
       plan(this.attempts, ['delivery (deliveryId, attempt)', 'at (atMs)']),
@@ -215,7 +215,7 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
   }
 
   async addEndpoint(record: WebhookEndpointRecord): Promise<void> {
-    await this.endpoints.collection.insert(record.id, bodyOf(record));
+    await this._add(this.endpoints, record.id, bodyOf(record));
   }
 
   async findEndpoint(id: string): Promise<WebhookEndpointRecord | undefined> {
@@ -262,20 +262,24 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
   }
 
   async listEndpoints(owner: string, page: PageRequest): Promise<StorePage<WebhookEndpointRecord>> {
-    const where: StoreWhere[] = [{ path: 'owner', op: 'eq', values: [owner] }];
+    const where: StoreCondition[] = [{ path: 'owner', op: 'eq', values: [owner] }];
     const found = await this._page(this.endpoints, where, 'asc', page);
     return { items: found.items as unknown as WebhookEndpointRecord[], total: found.total };
   }
 
+  /** Every endpoint of the owner that is not disabled; the status has no index, so it is read here. */
   async endpointsOf(owner: string): Promise<readonly WebhookEndpointRecord[]> {
-    const found = await this.endpoints.collection.find({
-      where: [
-        { path: 'owner', op: 'eq', values: [owner] },
-        { path: 'status', op: 'not-eq', values: ['disabled'] },
+    const found = await this._every(
+      this.endpoints,
+      [{ path: 'owner', op: 'eq', values: [owner] }],
+      [
+        { path: 'owner', direction: 'asc' },
+        { path: 'createdAt', direction: 'asc' },
       ],
-      isConsistent: true,
-    });
-    return found.map((i) => i.value as unknown as WebhookEndpointRecord);
+    );
+    return found
+      .map((i) => i as unknown as WebhookEndpointRecord)
+      .filter((i) => i.status !== 'disabled');
   }
 
   /**
@@ -312,7 +316,7 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
   }
 
   async addDelivery(record: WebhookDeliveryRecord): Promise<void> {
-    await this.deliveries.collection.insert(record.id, deliveryBody(record));
+    await this._add(this.deliveries, record.id, deliveryBody(record));
   }
 
   async findDelivery(id: string): Promise<WebhookDeliveryRecord | undefined> {
@@ -331,12 +335,12 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
     if (limit < 1) {
       return [];
     }
-    const claimed = await this.deliveries.collection.claimDue({
-      paths: CLAIMS,
-      now: options.now.getTime(),
-      until: options.until.getTime(),
-      token: options.owner,
+    const now = options.now.getTime();
+    const claimed = await this.deliveries.claimDue({
       limit,
+      leaseMs: options.until.getTime() - now,
+      token: options.owner,
+      now,
     });
     return claimed
       .map((r) => deliveryOf(r.value))
@@ -389,7 +393,7 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
     filter: DeliveryFilter,
     page: PageRequest,
   ): Promise<StorePage<WebhookDeliveryRecord>> {
-    const where: StoreWhere[] = [];
+    const where: StoreCondition[] = [];
     for (const [path, value] of [
       ['owner', filter.owner],
       ['endpointId', filter.endpointId],
@@ -405,16 +409,16 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
   }
 
   async listAttempts(deliveryId: string): Promise<readonly WebhookAttemptRecord[]> {
-    const found = await this.attempts.collection.find({
-      where: [{ path: 'deliveryId', op: 'eq', values: [deliveryId] }],
-      orderBy: [
+    const found = await this._every(
+      this.attempts,
+      [{ path: 'deliveryId', op: 'eq', values: [deliveryId] }],
+      [
         { path: 'attempt', direction: 'asc' },
         { path: 'atMs', direction: 'asc' },
       ],
-      isConsistent: true,
-    });
+    );
     return found.map((i) => {
-      const copy: StoreValue = { ...i.value };
+      const copy: StoreValue = { ...i };
       delete copy['atMs'];
       return copy as unknown as WebhookAttemptRecord;
     });
@@ -426,7 +430,7 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
    * the sender's, from the store's clock (`now()`) less `attemptTtlMs`.
    */
   async pruneAttempts(before: Date): Promise<number> {
-    const removed = await this.attempts.collection.expire('atMs', before.getTime() - 1);
+    const removed = await this.attempts.expire({ field: 'atMs', now: before.getTime() - 1 });
     return Math.max(0, removed);
   }
 
@@ -435,18 +439,16 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
   }
 
   /**
-   * A page of a list, by `createdAt` (then by id) and its total. The layer's `find` takes no
-   * offset and gives no count, so a page reads the entity store's collection itself, on the
-   * indexes of the collection (the records have no TTL, so none of them is hidden).
+   * A page of a list, by `createdAt` (then by id), and its total, with the offset and the count of
+   * the record layer on the collection's indexes (the records have no TTL, so none is hidden).
    */
   private async _page(
     records: RecordCollection,
-    where: readonly StoreWhere[],
+    where: readonly StoreCondition[],
     direction: 'asc' | 'desc',
     page: PageRequest,
   ): Promise<StorePage<StoreValue>> {
-    const collection = records.collection;
-    const found = await collection.find({
+    const found = await records.find({
       where,
       orderBy: [
         { path: 'createdAt', direction },
@@ -454,12 +456,34 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
       ],
       limit: page.limit,
       offset: page.offset,
-      isConsistent: true,
     });
-    return {
-      items: found.map((i) => i.value),
-      total: await collection.count(where, { isConsistent: true }),
-    };
+    return { items: found.map((i) => i.value), total: await records.count(where) };
+  }
+
+  /** Every record that matches, `RECORD_MAX_LIMIT` at a time, in the order given. */
+  private async _every(
+    records: RecordCollection,
+    where: readonly StoreCondition[],
+    orderBy: readonly StoreOrder[],
+  ): Promise<StoreValue[]> {
+    const items: StoreValue[] = [];
+    for (let offset = 0; ; offset += RECORD_MAX_LIMIT) {
+      const page = await records.find({ where, orderBy, limit: RECORD_MAX_LIMIT, offset });
+      items.push(...page.map((i) => i.value));
+      if (page.length < RECORD_MAX_LIMIT) {
+        return items;
+      }
+    }
+  }
+
+  /**
+   * Inserts a record of a new id.
+   * @throws {RecordConflictError} When a record of the id is there.
+   */
+  private async _add(records: RecordCollection, id: string, value: StoreValue): Promise<void> {
+    if (!(await records.insertIfAbsent(id, value)).isInserted) {
+      throw new RecordConflictError({ key: id, collection: records.table });
+    }
   }
 
   /** Writes the deliveries of a marked message that are missing, then clears its mark. */

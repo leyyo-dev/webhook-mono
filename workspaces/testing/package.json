@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-testing",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The shared tests of the webhook packages of the Leyyo platform, on Vitest (webhookStoreSuite): a dev dependency of their tests, never of production code",
   "keywords": [
     "leyyo",
@@ -55,12 +55,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.140",
+    "@leyyo/core": "^2.0.144",
     "@leyyo/webhook": "^0.1.7",
     "vitest": "^5.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.140",
+    "@leyyo/core": "^2.0.144",
     "@leyyo/test": "^2.0.27",
     "@leyyo/webhook": "*"
   }

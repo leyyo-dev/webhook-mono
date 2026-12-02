@@ -310,6 +310,14 @@ Couchbase, Cosmos DB, Firestore, DynamoDB. Its README maps each method of the co
   or `failed`, so the claim of the record layer (`claimDue` of the collection: `FOR UPDATE SKIP
 LOCKED` where native, else by revision) needs no other condition; the pod is the claim's token
   (`claimedBy`) and the lease ends at `claimUntil`, given back as `claimedUntil`.
+- **Not a lock (lock-2, 2026-12-02).** The sender's lease is not moved onto `@leyyo/lock`. It is a
+  claim inside the delivery's own record: `claimDue` writes the claim, and `postpone` and the write
+  of a try are writes of that record at its revision, only while `claimedBy` is still this pod's,
+  judged by the store's clock (`now()`). A lock of `@leyyo/lock` would be a second record per due
+  delivery, written apart from it (a lock without its claim, a delivery claimed without a lock), a
+  second store for the application to attach, and its fence would guard nothing the revision and
+  the token do not already; `claimDue` of the record layer is the shared code, as for
+  delayed-mono (its design 11) and flow-mono (its design 4.10).
 - **Times.** The contract hands the store the round's time (`now` and `until` of `claimDue`, the
   cutoff of `pruneAttempts`), and the sender takes it from the store's clock: `WebhookStore.now()`
   (optional, added on 2026-12-02) is the layer's `now()`, and `runDue()` and `tick()` without a
@@ -322,8 +330,11 @@ LOCKED` where native, else by revision) needs no other condition; the pod is the
 - **No transaction.** The SQL store wrote a message and its deliveries in one transaction; the
   records store uses the order of section 5 (the message first, marked `isWriting`) on every
   family, as the document store did.
-- **Lists.** The layer's `find` takes no offset and gives no count, so `listEndpoints` and
-  `listDeliveries` read the entity store's collection itself, on the collection's indexes.
+- **Lists.** `listEndpoints` and `listDeliveries` page with the layer's `find` (`offset`) and its
+  `count` (entity-711 of leyyo/common-mono gave the layer both, 2026-12-02), ordered by
+  `createdAt` and the id, which the indexes of the lists end with; the claim and the prune pass the
+  sender's time to the layer (`claimDue({ now })`, `expire({ field: 'atMs', now })`), so no call
+  reads the entity store's collection itself.
 - **The old stores.** `@leyyo/webhook-sql` (0.1.0 to 0.1.5) and `@leyyo/webhook-document` (0.1.0
   to 0.1.9) were on Verdaccio only, never on npmjs, and no other repository depended on them, so
   they were deleted rather than deprecated. Their tables (`webhook_*`, or a prefix of the

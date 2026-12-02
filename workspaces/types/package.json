@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-types",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "The types and literal lists of Leyyo webhooks, shared with front ends: endpoints, messages, deliveries, attempts and the request bodies of their routes",
   "keywords": [
     "leyyo",
@@ -55,7 +55,7 @@
     "x:type": "tsc --noEmit"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.140"
+    "@leyyo/core": "^2.0.144"
   },
   "leyyo": {
     "fqn": "leyyo.webhook"

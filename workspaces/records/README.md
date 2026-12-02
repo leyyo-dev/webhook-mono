@@ -81,18 +81,18 @@ application gets ready):
 The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` of
 `@leyyo/entity-records`, `leyyo_` by default.
 
-| Collection                 | Key                           | Indexes                                                                                               |
-| -------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `leyyo_webhook_endpoints`  | the id                        | `owner` (owner, createdAt)                                                                            |
-| `leyyo_webhook_messages`   | the id                        |                                                                                                       |
-| `leyyo_webhook_deliveries` | the id                        | `due` (dueAt); `owner`, `endpoint` (… createdAt); `message` (messageId); `status` (status, createdAt) |
-| `leyyo_webhook_attempts`   | `{deliveryId}:{attempt}:{at}` | `delivery` (deliveryId, attempt); `at` (atMs)                                                         |
+| Collection                 | Key                           | Indexes                                                                               |
+| -------------------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
+| `leyyo_webhook_endpoints`  | the id                        | `owner` (owner, createdAt, id)                                                        |
+| `leyyo_webhook_messages`   | the id                        |                                                                                       |
+| `leyyo_webhook_deliveries` | the id                        | `due` (dueAt); `owner`, `endpoint`, `status` (… createdAt, id); `message` (messageId) |
+| `leyyo_webhook_attempts`   | `{deliveryId}:{attempt}:{at}` | `delivery` (deliveryId, attempt); `at` (atMs)                                         |
 
 | `WebhookStore`                    | On the records                                                                                                                                                         |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `open()`                          | `start()` of each collection: finds the entity store; checks the clock, `claimDue` and `expire`; makes the collections in development and test; checks that they exist |
 | `now()`                           | `now()` of the record layer, the store's clock; the sender's rounds take their time from it                                                                            |
-| `addEndpoint`, `addDelivery`      | an insert of the record                                                                                                                                                |
+| `addEndpoint`, `addDelivery`      | `insertIfAbsent` of the record; a taken id is a `RecordConflictError`                                                                                                  |
 | `updateEndpoint`, `postpone`      | `update` at the revision read; a write that lost a race reads again (five times at most)                                                                               |
 | `removeEndpoint`                  | `remove` at the revision read                                                                                                                                          |
 | `addMessage`                      | `insertIfAbsent` of the message marked `isWriting`, of each delivery, then `update` clearing the mark                                                                  |
@@ -124,8 +124,11 @@ The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` 
   `limits.md`).
 - The write of a try changes the delivery first and adds its attempt after; an attempt lost in
   between is only missing from the log.
-- The record layer's `find` takes no offset and gives no count, so the lists read the entity
-  store's collection itself, on the same indexes.
+- The lists page with the record layer's `find` (`offset`, ordered by `createdAt` and the id, both
+  in the indexes) and take their total from its `count`; `endpointsOf` and `listAttempts` read
+  every page. The claim and the prune pass the sender's time to the layer (`claimDue({ now })`,
+  `expire({ field: 'atMs', now })`), so the store never reads the entity store's collection
+  itself. A write the database stops as a deadlock is run again by the layer.
 
 ## Options
 
@@ -141,13 +144,14 @@ expiry or clock), `leyyo.entity.records.invalid-name`.
 ## Tests
 
 `webhookStoreSuite` of `@leyyo/webhook-testing` runs on the memory entity store always, and on
-PostgreSQL, MySQL, MongoDB and Couchbase when their keys are set, each run in a schema, database or
-scope of its own: the containers `ly-postgres` (PostgreSQL 16), `ly-mysql` (MySQL 8.4), `ly-mongo` (MongoDB 8)
-and `ly-couchbase` (Couchbase Server 8) of leyyo/docker-compose (`test-containers/compose.yaml`;
+PostgreSQL, MySQL, SQL Server, Oracle, MongoDB and Couchbase when their keys are set, each run in a schema, database or
+scope of its own: the containers `ly-postgres` (PostgreSQL 16), `ly-mysql` (MySQL 8.4), `ly-mssql` (SQL Server
+2025), `ly-oracle` (Oracle Database 23ai Free), `ly-mongo` (MongoDB 8) and `ly-couchbase`
+(Couchbase Server 8) of leyyo/docker-compose (`test-containers/compose.yaml`;
 `test-containers/README.md` gives their ports and env values), whose keys are: `SQL_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`,
-`_PASSWORD`; `SQL_MYSQL_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`; `DOCUMENT_MONGODB_URL`,
+`_PASSWORD`; `SQL_MYSQL_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`; the same five of
+`SQL_MSSQL_` and `SQL_ORACLE_` (Oracle with `SQL_ORACLE_USER=system`, which makes a user per run);
+`DOCUMENT_MONGODB_URL`,
 `_DATABASE`; `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD`, `_BUCKET`.
 
-Not yet run here: SQL Server and Oracle are checked by `@leyyo/entity-records` only through the
-statements their adapters write, not against a server; Cosmos DB, Firestore and DynamoDB are not
-run at all until an account is at hand. The store relies on the record layer for them.
+Not yet run here: Cosmos DB, Firestore and DynamoDB, until an account is at hand. The store relies on the record layer for them.

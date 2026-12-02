@@ -120,7 +120,7 @@ describe('the records webhook store', () => {
     assert.equal(plan.length, 4);
     assert.equal(
       plan[0],
-      'collection leyyo_webhook_endpoints, index ix_leyyo_webhook_endpoints_owner (owner, createdAt)',
+      'collection leyyo_webhook_endpoints, index ix_leyyo_webhook_endpoints_owner (owner, createdAt, id)',
     );
     assert.ok(plan[2]?.includes('index ix_leyyo_webhook_deliveries_due (dueAt)'));
     assert.ok(plan[3]?.includes('index ix_leyyo_webhook_attempts_at (atMs)'));
