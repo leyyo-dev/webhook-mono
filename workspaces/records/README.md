@@ -121,9 +121,9 @@ expiry or clock), `leyyo.entity.records.invalid-name`.
 
 `webhookStoreSuite` of `@leyyo/webhook-testing` runs on the memory entity store always, and on
 PostgreSQL, MySQL, MongoDB and Couchbase when their keys are set, each run in a schema, database or
-scope of its own: the containers `my-postgres` (PostgreSQL 16), `my-mysql` (MySQL 8.4), `my-mongo` (MongoDB 8)
-and `my-couchbase` (Couchbase Server 8) of the docker catalog (`~/projects/manage/docker/README.md`),
-whose "Env" blocks give the keys: `SQL_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`,
+scope of its own: the containers `ly-postgres` (PostgreSQL 16), `ly-mysql` (MySQL 8.4), `ly-mongo` (MongoDB 8)
+and `ly-couchbase` (Couchbase Server 8) of leyyo/docker-compose (`test-containers/compose.yaml`;
+`test-containers/README.md` gives their ports and env values), whose keys are: `SQL_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`,
 `_PASSWORD`; `SQL_MYSQL_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`; `DOCUMENT_MONGODB_URL`,
 `_DATABASE`; `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD`, `_BUCKET`.
 
