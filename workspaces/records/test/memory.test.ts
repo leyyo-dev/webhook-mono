@@ -6,6 +6,7 @@ import {
   backgroundWork,
   config,
   provider,
+  SchemaConfig,
   scheduledRounds,
   settings,
   testResets,
@@ -17,6 +18,7 @@ import { MemoryHttpClientProvider } from '@leyyo/http/testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import { MemoryKeyStore } from '@leyyo/protect/testing';
 import {
+  WebhookSchemaConfig,
   WebhookSettings,
   webhookEndpoints,
   webhooks,
@@ -257,6 +259,30 @@ describe('the records webhook store', () => {
     // A message that is complete is kept as it is, and nothing is written.
     assert.equal(await store.addMessage(messageRecord(), [deliveryRecord('d-3', 'ep-3')]), 'kept');
     assert.equal(await store.findDelivery('d-3'), undefined);
+  });
+
+  test('[webhook-t158] WEBHOOK_SCHEMA_ON_START false keeps open from making the collections in development and test; unset falls back to SCHEMA_ON_START', async () => {
+    const entity = MemoryEntityStore.create('webhook-strict').strictSchema(true).attach();
+    await entity.connect();
+    const store = recordsWebhookStore({ store: 'webhook-strict' });
+    const missing = 'leyyo.entity.records.missing-collection';
+    try {
+      // A test run makes the schema at start by default; the package's own false wins.
+      config.$testSet(SchemaConfig, {});
+      config.$testSet(WebhookSchemaConfig, { onStart: false });
+      assert.equal(await testTool.rejectionCodeOf(store.open()), missing);
+      assert.equal((await store.deliveries.collection.inspect())?.hasCollection, false);
+      // Unset: SCHEMA_ON_START decides, off first, then the default of a test run.
+      config.$testSet(WebhookSchemaConfig, {});
+      config.$testSet(SchemaConfig, { onStart: false });
+      assert.equal(await testTool.rejectionCodeOf(store.open()), missing);
+      config.$testSet(SchemaConfig, {});
+      await store.open();
+      assert.equal((await store.deliveries.collection.inspect())?.hasCollection, true);
+    } finally {
+      config.$testSet(SchemaConfig, {});
+      config.$testSet(WebhookSchemaConfig, {});
+    }
   });
 });
 

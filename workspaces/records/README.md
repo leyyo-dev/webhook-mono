@@ -51,9 +51,30 @@ import { recordsWebhookStore } from '@leyyo/webhook-records';
 webhooks.use(recordsWebhookStore({ store: 'main' })); // the entity store, by name
 ```
 
-The schema step `webhook` (`leyyo run core.schema`, or at the start where
-`WEBHOOK_SCHEMA_ON_START` / `SCHEMA_ON_START` says so) makes the collections and their indexes;
-`store.applySchema()` does it at once.
+## Schema
+
+The four collections and their indexes are in two schema steps of `@leyyo/core`, and making them
+twice is harmless (`ensure()` leaves what exists):
+
+- **`records.webhook.{store}`** (`records.webhook.main` for the store `main`), which
+  `RecordCollection.define` of `@leyyo/entity-records` registers when the store is made;
+- **`webhook`**, the step of `@leyyo/webhook`: `store.applySchema()`.
+
+Deploy with plain `leyyo run core.schema` (a deploy Job or an init container): it runs every step,
+`--dry-run` prints the plan. To run only this store's, name its records step,
+`--step records.webhook.main`: the step `webhook` works on the store `webhooks` has, which a
+`leyyo run` that never attached one does not. At the start (`webhooks.start()`, when the
+application gets ready):
+
+- **In development and test** (`WEBHOOK_SCHEMA_ON_START`, else `SCHEMA_ON_START`, else on in
+  `development` and `test` only) `webhooks.start()` runs `applySchema()` and `open()` makes the
+  collections before its check; `WEBHOOK_SCHEMA_ON_START=false` keeps both from making them
+  (webhook-t158).
+- **In staging and production** `open()` checks that the collections and their indexes exist and
+  stops the start with the developer error `leyyo.entity.records.missing-collection` until the
+  schema step has run, instead of failing at the first delivery.
+
+`store.applySchema()` makes them at once, for a script of your own.
 
 ## What it keeps
 
@@ -67,18 +88,18 @@ The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` 
 | `leyyo_webhook_deliveries` | the id                        | `due` (dueAt); `owner`, `endpoint` (… createdAt); `message` (messageId); `status` (status, createdAt) |
 | `leyyo_webhook_attempts`   | `{deliveryId}:{attempt}:{at}` | `delivery` (deliveryId, attempt); `at` (atMs)                                                         |
 
-| `WebhookStore`                    | On the records                                                                                                   |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `open()`                          | `start()` of each collection: finds the entity store; checks the clock, `claimDue` and `expire`                  |
-| `now()`                           | `now()` of the record layer, the store's clock; the sender's rounds take their time from it                      |
-| `addEndpoint`, `addDelivery`      | an insert of the record                                                                                          |
-| `updateEndpoint`, `postpone`      | `update` at the revision read; a write that lost a race reads again (five times at most)                         |
-| `removeEndpoint`                  | `remove` at the revision read                                                                                    |
-| `addMessage`                      | `insertIfAbsent` of the message marked `isWriting`, of each delivery, then `update` clearing the mark            |
-| `claimDue`                        | the claim of the record layer at the round's time: native `SKIP LOCKED` where the store has it, else by revision |
-| `finishTry`                       | `update` at the revision while the pod holds the claim, then `insertIfAbsent` of the attempt                     |
-| `listEndpoints`, `listDeliveries` | a query on the indexes with `offset`, and its count                                                              |
-| `pruneAttempts`                   | `expire` of the record layer on `atMs`: one `DELETE` where the store has it, else a sweep by revision            |
+| `WebhookStore`                    | On the records                                                                                                                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open()`                          | `start()` of each collection: finds the entity store; checks the clock, `claimDue` and `expire`; makes the collections in development and test; checks that they exist |
+| `now()`                           | `now()` of the record layer, the store's clock; the sender's rounds take their time from it                                                                            |
+| `addEndpoint`, `addDelivery`      | an insert of the record                                                                                                                                                |
+| `updateEndpoint`, `postpone`      | `update` at the revision read; a write that lost a race reads again (five times at most)                                                                               |
+| `removeEndpoint`                  | `remove` at the revision read                                                                                                                                          |
+| `addMessage`                      | `insertIfAbsent` of the message marked `isWriting`, of each delivery, then `update` clearing the mark                                                                  |
+| `claimDue`                        | the claim of the record layer at the round's time: native `SKIP LOCKED` where the store has it, else by revision                                                       |
+| `finishTry`                       | `update` at the revision while the pod holds the claim, then `insertIfAbsent` of the attempt                                                                           |
+| `listEndpoints`, `listDeliveries` | a query on the indexes with `offset`, and its count                                                                                                                    |
+| `pruneAttempts`                   | `expire` of the record layer on `atMs`: one `DELETE` where the store has it, else a sweep by revision                                                                  |
 
 ## How it works
 

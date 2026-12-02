@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-records",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The store of @leyyo/webhook on the system records of @leyyo/entity-records: endpoints, messages, deliveries and attempts in four collections of any entity store, claimed with a lease",
   "keywords": [
     "leyyo",
@@ -58,7 +58,7 @@
   "peerDependencies": {
     "@leyyo/core": "^2.0.140",
     "@leyyo/entity": "^2.0.61",
-    "@leyyo/entity-records": "^2.0.0",
+    "@leyyo/entity-records": "^2.0.5",
     "@leyyo/webhook": "^0.1.9"
   },
   "devDependencies": {
@@ -71,7 +71,7 @@
     "@leyyo/entity-mongodb": "^2.0.24",
     "@leyyo/entity-mysql": "^2.0.23",
     "@leyyo/entity-postgres": "^2.0.23",
-    "@leyyo/entity-records": "^2.0.0",
+    "@leyyo/entity-records": "^2.0.5",
     "@leyyo/http": "^2.0.29",
     "@leyyo/protect": "^2.0.11",
     "@leyyo/sql": "^2.0.33",
