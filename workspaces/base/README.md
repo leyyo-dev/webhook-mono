@@ -43,19 +43,19 @@ npm install @leyyo/webhook @leyyo/webhook-signature @leyyo/core @leyyo/http @ley
 
 All are peer dependencies. The application attaches:
 
-- a store: `@leyyo/webhook-sql` or `@leyyo/webhook-document` (a memory store for tests is in
-  `@leyyo/webhook/testing`);
+- a store: `@leyyo/webhook-records`, on any entity store of `@leyyo/entity` (a memory store for
+  tests is in `@leyyo/webhook/testing`);
 - an HTTP client provider that guards addresses: undici, axios, got or superagent of
   `@leyyo/http-*` (fetch and ky cannot, and the start refuses them);
 - `@leyyo/protect`, which keeps the secrets of the endpoints encrypted.
 
 ```ts
 import { webhooks } from '@leyyo/webhook';
-import { sqlWebhookStore } from '@leyyo/webhook-sql';
+import { recordsWebhookStore } from '@leyyo/webhook-records';
 import { UndiciProvider } from '@leyyo/http-undici';
 
 UndiciProvider.create().client({ timeoutMs: 15_000 }).attach();
-webhooks.use(sqlWebhookStore('main'));
+webhooks.use(recordsWebhookStore({ store: 'main' }));
 ```
 
 `WebhookHost` starts the sender when the application gets ready and stops it when it drains. The
@@ -144,7 +144,7 @@ and `webhook-signature`, `content-type: application/json` and the `user-agent` o
   or die untried. A call already on its way when that happens finishes.
 - One endpoint gets at most `perEndpoint` (4) calls at a time from a pod.
 - A delivery whose message the store does not give yet is put back (5 s) while it is younger than
-  five minutes: a store without transactions (`@leyyo/webhook-document`) writes the message first
+  five minutes: a store without transactions (`@leyyo/webhook-records`) writes the message first
   and shows it once its deliveries are written. After that it dies with `message-removed`.
 - Delivery is at least once and not in order: the receiver drops repeats by `webhook-id` and reads
   `timestamp`, or fetches the current state.
@@ -188,6 +188,9 @@ export default {
   rounds and the round does nothing.
 - The claims use the time the round runs, not the planned time of the tick: a delivery due between
   the two is sent now. What comes due after the tick waits for the next one.
+- A round without a time of its own (`runDue()`, `tick()`, the timer) runs at the store's clock,
+  `WebhookStore.now()` where the store has one (`@leyyo/webhook-records` does), else at the
+  process clock, so pods whose clocks differ agree on due times and leases.
 
 ## Asymmetric signatures
 
@@ -251,5 +254,5 @@ await webhooks.runDue(new Date());
 receiver.verify(receiver.calls[0], [secret]);
 ```
 
-A store of another package runs the shared tests: `webhookStoreSuite('sql', create)` of
+A store of another package runs the shared tests: `webhookStoreSuite('records', create)` of
 `@leyyo/webhook-testing`.

@@ -106,7 +106,10 @@ export interface Webhooks {
   ): Promise<DeliveryList>;
   /** The attempts of a delivery that are still kept, by their number. */
   listAttempts(deliveryId: string): Promise<readonly WebhookAttemptRecord[]>;
-  /** One round of the sender at `at` (now by default): what its timer does; a test calls it too. */
+  /**
+   * One round of the sender at `at`, by default at the store's clock (`WebhookStore.now`, else the
+   * process clock): what its timer does; a test calls it too.
+   */
   runDue(at?: Date): Promise<SendRound>;
   /**
    * Rounds until one finds less than a batch or the deadline passes: what a platform's scheduled
@@ -250,7 +253,7 @@ class WebhooksImpl implements Webhooks {
     return webhookSender.signingKeys().map((k) => webhookSignature.publicKeyOf(k));
   }
 
-  runDue(at: Date = new Date()): Promise<SendRound> {
+  runDue(at?: Date): Promise<SendRound> {
     return webhookSender.runDue(at);
   }
 

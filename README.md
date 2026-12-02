@@ -36,10 +36,8 @@ Workspaces (each versions on its own):
 - `workspaces/testing`: `@leyyo/webhook-testing`, the shared store tests on Vitest, a dev dependency
   of tests only (`x-be-component`).
 
-- `workspaces/sql`: `@leyyo/webhook-sql`, the store on a SQL connection of `@leyyo/sql`
-  (`x-be-component`).
-- `workspaces/document`: `@leyyo/webhook-document`, the store on a store of `@leyyo/document`
-  (`x-be-component`).
+- `workspaces/records`: `@leyyo/webhook-records`, the store on the system records of
+  `@leyyo/entity-records`, on any entity store (`x-be-component`).
 - `workspaces/http`: `@leyyo/webhook-http`, the management routes as a contract of
   `@leyyo/common-http` (`x-be-component`).
 

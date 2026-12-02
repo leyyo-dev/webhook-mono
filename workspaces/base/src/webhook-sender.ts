@@ -44,8 +44,11 @@ export interface WebhookSender {
   readonly hooks: HookSet<WebhookHook>;
   /** Whether the timer runs. */
   readonly isStarted: boolean;
-  /** One round: claims the due deliveries and sends them. */
-  runDue(at: Date): Promise<SendRound>;
+  /**
+   * One round: claims the due deliveries and sends them, at `at` or, without it, at the store's
+   * clock (`WebhookStore.now`, the process clock for a store without one).
+   */
+  runDue(at?: Date): Promise<SendRound>;
   /** Rounds until one finds less than a batch or the deadline passes. */
   tick(options: { readonly at?: Date; readonly deadline?: Date }): Promise<SendRound>;
   /**
@@ -138,8 +141,9 @@ class WebhookSenderImpl implements WebhookSender {
     return this._isStarted;
   }
 
-  async runDue(at: Date): Promise<SendRound> {
+  async runDue(time?: Date): Promise<SendRound> {
     const store = await webhookStoreHolder.open();
+    const at = time ?? (store.now === undefined ? new Date() : await store.now());
     const options = settings.get(WebhookSettings);
     await this._prune(store, at, options);
     const claimed = await store.claimDue({
@@ -175,7 +179,7 @@ class WebhookSenderImpl implements WebhookSender {
     const total = emptyRound();
     const batchSize = Math.max(1, settings.get(WebhookSettings).batchSize);
     for (;;) {
-      const round = await this.runDue(options.at ?? new Date());
+      const round = await this.runDue(options.at);
       let count = 0;
       for (const outcome of Object.keys(round) as DeliveryOutcome[]) {
         total[outcome] += round[outcome];
@@ -272,7 +276,7 @@ class WebhookSenderImpl implements WebhookSender {
     }
     this._cancelNext = backgroundWork.retryLater('leyyo.webhook.WebhookSender.round', ms, () => {
       const options = settings.get(WebhookSettings);
-      const round = this.runDue(new Date())
+      const round = this.runDue()
         .then((done) => {
           const count = Object.values(done).reduce((sum, i) => sum + i, 0);
           this._next(count >= Math.max(1, options.batchSize) ? 0 : options.intervalMs);

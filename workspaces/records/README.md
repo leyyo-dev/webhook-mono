@@ -1,0 +1,125 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                           ░██       ░██                           ░██
+                           ░██       ░██                           ░██
+░██    ░██    ░██ ░███████ ░████████ ░████████  ░███████  ░███████ ░██    ░██
+░██    ░██    ░██░██    ░██░██    ░██░██    ░██░██    ░██░██    ░██░██   ░██
+ ░██  ░████  ░██ ░█████████░██    ░██░██    ░██░██    ░██░██    ░██░███████
+  ░██░██ ░██░██  ░██       ░███   ░██░██    ░██░██    ░██░██    ░██░██   ░██
+   ░███   ░███    ░███████ ░██░█████ ░██    ░██ ░███████  ░███████ ░██    ░██
+
+                                                   ░██
+                                                   ░██
+░██░████░███████  ░███████  ░███████ ░██░████░████████ ░███████
+░███   ░██    ░██░██    ░██░██    ░██░███   ░██    ░██░██
+░██    ░█████████░██       ░██    ░██░██    ░██    ░██ ░███████
+░██    ░██       ░██    ░██░██    ░██░██    ░██   ░███       ░██
+░██     ░███████  ░███████  ░███████ ░██     ░█████░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 webhook
+🟩 records
+🟩 store
+🟩 experimental
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+Stability: experimental — 0.x, no stability promise yet.
+
+# @leyyo/webhook-records
+
+The store of `@leyyo/webhook` on the system records of `@leyyo/entity-records`: endpoints,
+messages, deliveries and attempts in four collections of one entity store, so webhooks run on every
+database the entity stores run on (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Couchbase,
+Cosmos DB, Firestore, DynamoDB) without a driver of their own.
+
+```bash
+npm install @leyyo/webhook @leyyo/webhook-records @leyyo/entity @leyyo/entity-records
+```
+
+```ts
+import { webhooks } from '@leyyo/webhook';
+import { recordsWebhookStore } from '@leyyo/webhook-records';
+
+webhooks.use(recordsWebhookStore({ store: 'main' })); // the entity store, by name
+```
+
+The schema step `webhook` (`leyyo run core.schema`, or at the start where
+`WEBHOOK_SCHEMA_ON_START` / `SCHEMA_ON_START` says so) makes the collections and their indexes;
+`store.applySchema()` does it at once.
+
+## What it keeps
+
+The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` of
+`@leyyo/entity-records`, `leyyo_` by default.
+
+| Collection                 | Key                           | Indexes                                                                                               |
+| -------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `leyyo_webhook_endpoints`  | the id                        | `owner` (owner, createdAt)                                                                            |
+| `leyyo_webhook_messages`   | the id                        |                                                                                                       |
+| `leyyo_webhook_deliveries` | the id                        | `due` (dueAt); `owner`, `endpoint` (… createdAt); `message` (messageId); `status` (status, createdAt) |
+| `leyyo_webhook_attempts`   | `{deliveryId}:{attempt}:{at}` | `delivery` (deliveryId, attempt); `at` (atMs)                                                         |
+
+| `WebhookStore`                    | On the records                                                                                                   |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `open()`                          | `start()` of each collection: finds the entity store; checks the clock, `claimDue` and `expire`                  |
+| `now()`                           | `now()` of the record layer, the store's clock; the sender's rounds take their time from it                      |
+| `addEndpoint`, `addDelivery`      | an insert of the record                                                                                          |
+| `updateEndpoint`, `postpone`      | `update` at the revision read; a write that lost a race reads again (five times at most)                         |
+| `removeEndpoint`                  | `remove` at the revision read                                                                                    |
+| `addMessage`                      | `insertIfAbsent` of the message marked `isWriting`, of each delivery, then `update` clearing the mark            |
+| `claimDue`                        | the claim of the record layer at the round's time: native `SKIP LOCKED` where the store has it, else by revision |
+| `finishTry`                       | `update` at the revision while the pod holds the claim, then `insertIfAbsent` of the attempt                     |
+| `listEndpoints`, `listDeliveries` | a query on the indexes with `offset`, and its count                                                              |
+| `pruneAttempts`                   | `expire` of the record layer on `atMs`: one `DELETE` where the store has it, else a sweep by revision            |
+
+## How it works
+
+- A delivery carries `dueAt`, its `nextAt` in milliseconds while it may be claimed (`pending`,
+  `failed`), nothing once it succeeded or died; and while it is claimed `claimedBy` (the pod, the
+  claim's token) and `claimUntil` (the end of the lease in milliseconds), given back to callers as
+  `claimedUntil`. The claim of the record layer takes the due ones whose claim is missing or ran
+  out, the earliest first, atomically: two pods never hold the same delivery at once. A pod that
+  dies leaves its deliveries to be claimed again when the lease (`leaseMs`) runs out.
+- Times come from the store's clock: the sender's rounds run at `now()` of the store, so the due
+  times, the leases and the cutoff of the attempts are compared with one clock on every pod.
+- A message is written before its deliveries, marked `isWriting`, and the mark is cleared once
+  they are all written; `findMessage` does not see a marked message. No family needs a
+  transaction for it. A running sender that claims a delivery whose message it cannot find puts it
+  back (5 s) while the delivery is younger than five minutes, by its `createdAt`; only after that
+  it dies with `message-removed`. The message's insert decides between two emits with a key: the
+  one that lost writes no delivery, so a keyed emit run twice delivers once (webhook-t137,
+  webhook-t140). When the process stops halfway, the keyed emit run again finds the mark, writes
+  the missing deliveries (their ids derive from the message and the endpoint, so none is written
+  twice) and clears it (webhook-t138, webhook-t141). An emit without a key that stops halfway
+  leaves a marked message nobody sees; its deliveries die after the five minutes (see
+  `limits.md`).
+- The write of a try changes the delivery first and adds its attempt after; an attempt lost in
+  between is only missing from the log.
+- The record layer's `find` takes no offset and gives no count, so the lists read the entity
+  store's collection itself, on the same indexes.
+
+## Options
+
+| Option           | Default | What                                                                                   |
+| ---------------- | ------- | -------------------------------------------------------------------------------------- |
+| `store`          | `main`  | the entity store the records live in, by name; the store's `name` is `records:{store}` |
+| `clockRefreshMs` | `10000` | how long the offset to the store's clock is used; `0` reads it every time              |
+
+Developer errors are those of `@leyyo/entity-records` and `@leyyo/entity`:
+`leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability` (ClickHouse has no claims,
+expiry or clock), `leyyo.entity.records.invalid-name`.
+
+## Tests
+
+`webhookStoreSuite` of `@leyyo/webhook-testing` runs on the memory entity store always, and on
+PostgreSQL, MySQL, MongoDB and Couchbase when their keys are set (`SQL_POSTGRES_*`, `SQL_MYSQL_*`,
+`DOCUMENT_MONGODB_*`, `DOCUMENT_COUCHBASE_*`, the `ly-*` containers of leyyo/docker-compose), each
+run in a schema, database or scope of its own.

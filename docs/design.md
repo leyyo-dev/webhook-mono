@@ -2,8 +2,8 @@
 
 Designed on 2026-11-26. Built on 2026-11-26: `@leyyo/webhook-signature` (section 3), the address
 guard of `@leyyo/http` (`addressGuard`, section 7), `@leyyo/webhook` (sections 4 to 8 and 11;
-what changed while it was built is noted where it happened), and the stores `@leyyo/webhook-sql`
-and `@leyyo/webhook-document` (their READMEs say how they work), and the routes `@leyyo/webhook-http`
+what changed while it was built is noted where it happened), the stores `@leyyo/webhook-sql`
+and `@leyyo/webhook-document` (replaced on 2026-12-02 by `@leyyo/webhook-records`, section 13), and the routes `@leyyo/webhook-http`
 with `@leyyo/webhook-types` (section 10; the application declares the controller with its own
 security, `WebhookControllers({ ownerOf })`, and the literal lists moved from `@leyyo/webhook` to
 the types package, which the base re-exports), and the asymmetric `v2a` signatures (section 3).
@@ -36,16 +36,16 @@ Why not leyyo's hooks: they are pulled by a leyyo application and carry metadata
 | `workspaces/receiver`  | `@leyyo/webhook-receiver`  | `@VerifyWebhook` on routes of `@leyyo/server`: the signature over the raw body before anything else, a message run once (section 9)                               |
 | `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver under `/testing`                                           |
 | `workspaces/testing`   | `@leyyo/webhook-testing`   | `webhookStoreSuite`, the shared store tests on Vitest; a dev dependency of tests only                                                                             |
-| `workspaces/sql`       | `@leyyo/webhook-sql`       | the store on a connection of `@leyyo/sql`                                                                                                                         |
-| `workspaces/document`  | `@leyyo/webhook-document`  | the store on a store of `@leyyo/document`                                                                                                                         |
+| `workspaces/records`   | `@leyyo/webhook-records`   | the store on the system records of `@leyyo/entity-records`, any entity store (section 13)                                                                         |
 | `workspaces/http`      | `@leyyo/webhook-http`      | the management routes as a contract of `@leyyo/common-http` (section 10)                                                                                          |
 | `workspaces/types`     | `@leyyo/webhook-types`     | with `webhook-http` only: the shapes of its answers, for front ends (`mon.2.1`)                                                                                   |
 
 - All are `x-be-component` (`web.1.6`: no front end runs this code). `webhook-signature` is a light
   workspace of its own (`mon.3.11`): receivers (leyyo/server-mono, leyyo/payment-mono,
   leyyo/sms-mono) need it without the sender, its store and its runner. The base depends on it.
-- The stores follow leyyo/delayed-mono: they build on the base package of their kind, never on a
-  driver, and take the connection the application attached (`g:prv.6.3`): `sqlWebhookStore('main')`.
+- The store builds on the record layer of `@leyyo/entity-records` (entity-681), never on a driver,
+  and takes the entity store the application attached, by name (`g:prv.6.3`):
+  `recordsWebhookStore({ store: 'main' })`.
   No store on a cache: a lost delivery is an event the receiver never hears of (`g:cas.1.3`).
 - No `webhook-contracts` until two backend workspaces share runtime code (`mon.2.2.5` does not apply,
   as in the other library monorepos).
@@ -104,7 +104,7 @@ webhookSignature.verify({ body, headers, secrets, toleranceMs: 300_000 }); // th
 ## 5. Use
 
 ```ts
-webhooks.use(sqlWebhookStore('main')); // once, before the start
+webhooks.use(recordsWebhookStore({ store: 'main' })); // once, before the start
 
 const { endpoint, secret } = await webhookEndpoints.create({
   owner: orgId,
@@ -126,10 +126,10 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
 - The body is the envelope of the spec: `{ "type", "timestamp", "data" }`, JSON. `data` is the
   caller's object; it is never masked or reshaped, so the caller sends only what the receiver may see.
 - **Fan-out at emit.** `emit` writes the message and one delivery per active or paused endpoint of
-  the owner whose filters match, in one store write where the store has transactions (SQL, the
-  memory store). An endpoint created later does not get older messages; one paused now gets them
+  the owner whose filters match, in one store write where the store has transactions (the memory
+  store), else in the order below. An endpoint created later does not get older messages; one paused now gets them
   when it resumes.
-- **The write order without a transaction** (the document store, review 21-39, 2026-12-02): the
+- **The write order without a transaction** (the records store on every family, review 21-39, 2026-12-02): the
   message first, marked `isWriting`, then its deliveries, then the mark cleared; `findMessage`
   does not see a marked message. The sender puts a delivery whose message it cannot find back
   (5 s) while the delivery is younger than five minutes by its `createdAt` (fixed and generous,
@@ -158,7 +158,10 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
 
 - Every pod may run one, like the runner of leyyo/delayed-mono: every `intervalMs` (1000) it reads
   the due deliveries (`pending` or `failed` with `nextAt <= now`, endpoint `active`) by `nextAt`, at
-  most `batchSize`, and claims each under the store's CAS (`claimedBy`, `claimedUntil`, `leaseMs`).
+  most `batchSize`, and claims them with a lease (`claimedBy`, `claimedUntil`, `leaseMs`): no two
+  pods hold one delivery at once, and a pod that dies leaves it to the next claim when the lease
+  ends. A round runs at the store's clock (`WebhookStore.now`, section 13) unless it is given a
+  time.
 - It hands its request to the provider of the `http-client` area with `addressGuard` (section 7;
   decided when it was built): an `HttpClient` takes no query in its `baseUrl`, while many receivers
   carry a token in the query, and it would send the correlation id, the baggage and a token. The
@@ -195,7 +198,8 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
   keeps no timer; the round `leyyo.webhook` of core's `scheduledRounds` (added by `WebhookHost` at
   bootstrap, removed at shutdown) calls `webhooks.tick({ deadline })` at every tick, from the start
   until the drain. With `isTimed: true` the round does nothing, so a pod's timer and a tick never
-  both run rounds. The tick's claims use the time the round runs, not the tick's planned time.
+  both run rounds. The tick's claims use the time the round runs (the store's clock), not the
+  tick's planned time.
 - **The stop.** The wait between rounds is `backgroundWork.retryLater` and the round is deferred
   work, so `lifecycle.stop()` waits for its last writes before the shutdown hooks close the store.
 
@@ -294,3 +298,36 @@ emits with `endpointIds` of `webhooks.emit`, added for it. The screens are not l
 | 7   | Move `paymentWebhookTool` of `@leyyo/payment` into `webhookHmac`                                 | yes, when `webhook-signature` is published                                                             |
 | 8   | `@leyyo/webhook-http` and `@leyyo/webhook-types` in the first release                            | no; after the sender runs in a service                                                                 |
 | 9   | A broker as the input (`emit` from a topic, the sender as a consumer group) besides the store    | no; the entity outbox covers atomic emits, and the store is still needed for retries, pause and replay |
+
+## 13. The records store (entity-681, 2026-12-02)
+
+`@leyyo/webhook-records` keeps the four kinds of records in the namespace `webhook` of the record
+layer (`leyyo_webhook_endpoints`, `_messages`, `_deliveries`, `_attempts`; the prefix is
+`LEYYO_TABLE_PREFIX`), on any entity store: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB,
+Couchbase, Cosmos DB, Firestore, DynamoDB. Its README maps each method of the contract.
+
+- **Claims.** A delivery carries `dueAt` (its `nextAt` in milliseconds) only while it is `pending`
+  or `failed`, so the claim of the record layer (`claimDue` of the collection: `FOR UPDATE SKIP
+LOCKED` where native, else by revision) needs no other condition; the pod is the claim's token
+  (`claimedBy`) and the lease ends at `claimUntil`, given back as `claimedUntil`.
+- **Times.** The contract hands the store the round's time (`now` and `until` of `claimDue`, the
+  cutoff of `pruneAttempts`), and the sender takes it from the store's clock: `WebhookStore.now()`
+  (optional, added on 2026-12-02) is the layer's `now()`, and `runDue()` and `tick()` without a
+  time of their own run at it. So the store calls the claim and the expiry of the layer's
+  collection with that time rather than `RecordCollection.claimDue` and `expire`, which read the
+  clock themselves; the time is the same clock, and the shared suite keeps its fixed times.
+- **Retention.** `pruneAttempts` is the layer's `expire` on `atMs`, the attempt's time in
+  milliseconds (one `DELETE` where native, else a sweep by revision); no TTL is declared, so an
+  attempt never reads as missing before the sender prunes it.
+- **No transaction.** The SQL store wrote a message and its deliveries in one transaction; the
+  records store uses the order of section 5 (the message first, marked `isWriting`) on every
+  family, as the document store did.
+- **Lists.** The layer's `find` takes no offset and gives no count, so `listEndpoints` and
+  `listDeliveries` read the entity store's collection itself, on the collection's indexes.
+- **The old stores.** `@leyyo/webhook-sql` (0.1.0 to 0.1.5) and `@leyyo/webhook-document` (0.1.0
+  to 0.1.9) were on Verdaccio only, never on npmjs, and no other repository depended on them, so
+  they were deleted rather than deprecated. Their tables (`webhook_*`, or a prefix of the
+  application's) get no migration: they never left the development machines. The shared suite and
+  the tests that went with the document store (webhook-t137 to webhook-t140, webhook-t143) run on
+  the records store; the SQL store's own tests (dialects, its transaction) and webhook-t111 (a
+  claim refilling its batch, now the layer's) went with them.

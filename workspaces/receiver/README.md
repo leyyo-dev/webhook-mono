@@ -110,7 +110,7 @@ written.
 
 A message runs once within `keepMs`, by a key the signature fixes (`key` of
 `webhookSchemes.verify`), never by an unsigned header: a replay with a changed id header is the
-same message.
+same message (webhook-t144, webhook-t145, webhook-t146, webhook-t150).
 
 | Scheme     | Key                                   | Kept                                                       |
 | ---------- | ------------------------------------- | ---------------------------------------------------------- |
@@ -135,7 +135,7 @@ same message.
   `toleranceMs` runs once. QStash signs a new token on each retry, so a retry after an answer it
   never got runs again.
 - The key is the scheme and the signed value, without the path: the same delivery on two routes
-  that share a store runs once.
+  that share a store runs once (webhook-t148).
 - The memory store (`memoryWebhookIdStore()`) serves one pod and keeps at most 100,000 keys. With
   several pods give a shared `WebhookIdStore` (`claim`, `complete`, `release`) on Redis or a table;
   its `claim` must be atomic. `ids: false` runs every call.

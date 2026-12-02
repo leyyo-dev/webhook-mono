@@ -50,7 +50,7 @@ class WebhookStoreHolderImpl implements WebhookStoreHolder {
     if (store === undefined) {
       throw new DeveloperError('leyyo.webhook.no-store', 'Webhooks have no store', {
         hint: 'Endpoints, messages and deliveries are kept in a store the application attaches, so they survive restarts and are sent once across pods.',
-        fix: "import { sqlWebhookStore } from '@leyyo/webhook-sql';\nwebhooks.use(sqlWebhookStore('main'));\nIn a test: webhooks.use(memoryWebhookStore()) of @leyyo/webhook/testing.",
+        fix: "import { recordsWebhookStore } from '@leyyo/webhook-records';\nwebhooks.use(recordsWebhookStore({ store: 'main' }));\nIn a test: webhooks.use(memoryWebhookStore()) of @leyyo/webhook/testing.",
       });
     }
     this._opened ??= store.open().catch((e: unknown) => {

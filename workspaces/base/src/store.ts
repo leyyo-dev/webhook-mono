@@ -97,7 +97,7 @@ export interface DeliveryFilter {
 
 /**
  * Where endpoints, messages, deliveries and attempts are kept. The application attaches one
- * (`@leyyo/webhook-sql`, `@leyyo/webhook-document`); a memory store for tests is in
+ * (`@leyyo/webhook-records`, on any entity store); a memory store for tests is in
  * `@leyyo/webhook/testing`. A method that changes a record is atomic for it, also across pods: of
  * two pods that claim a delivery at the same time, one gets it.
  */
@@ -106,6 +106,12 @@ export interface WebhookStore {
   readonly name: string;
   /** Resolves what the store is plugged into and checks it; called once, before the first use. */
   open(): Promise<void>;
+  /**
+   * The store's clock. The sender's rounds take their time from it (the `now` of `claimDue`, the
+   * end of a claim, the cutoff of `pruneAttempts`), so pods whose clocks differ agree on due times
+   * and claims; without it the rounds use the process clock.
+   */
+  now?(): Promise<Date>;
   /** What the schema step `webhook` would make; a store without a schema leaves it out. */
   planSchema?(): Promise<readonly string[]>;
   /** Makes the tables or collections and their indexes when missing; may run again. */
