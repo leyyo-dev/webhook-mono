@@ -46,7 +46,7 @@ npm install --save-dev vitest @leyyo/webhook-testing
 ```ts
 import { webhookStoreSuite } from '@leyyo/webhook-testing';
 
-webhookStoreSuite('sql', () => openedStore());
+webhookStoreSuite('records on postgres', () => openedStore());
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so

@@ -126,3 +126,7 @@ and `my-couchbase` (Couchbase Server 8) of the docker catalog (`~/projects/manag
 whose "Env" blocks give the keys: `SQL_POSTGRES_HOST`, `_PORT`, `_DATABASE`, `_USER`,
 `_PASSWORD`; `SQL_MYSQL_HOST`, `_PORT`, `_DATABASE`, `_USER`, `_PASSWORD`; `DOCUMENT_MONGODB_URL`,
 `_DATABASE`; `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD`, `_BUCKET`.
+
+Not yet run here: SQL Server and Oracle are checked by `@leyyo/entity-records` only through the
+statements their adapters write, not against a server; Cosmos DB, Firestore and DynamoDB are not
+run at all until an account is at hand. The store relies on the record layer for them.
