@@ -68,9 +68,15 @@ the start where `WEBHOOK_SCHEMA_ON_START` / `SCHEMA_ON_START` says so);
   a write that lost a race reads again, so two pods never take the same delivery. A delivery a
   claim loses to another pod is skipped and the batch is filled with the next ones (three reads at
   most).
-- A message is written after its deliveries: its insert decides. When another emit with the key
-  won, the deliveries written here are removed again; when the process stops in between, they find
-  no message and die (`message-removed`) instead of being sent twice.
+- A message is written before its deliveries, marked `isWriting`, and the mark is cleared once
+  they are all written; `findMessage` does not see a marked message. A running sender that claims
+  a delivery whose message it cannot find puts it back (5 s) while the delivery is younger than
+  five minutes, by its `createdAt`; only after that it dies with `message-removed`. The message's
+  insert decides between two emits with a key: the one that lost writes no delivery, so a keyed
+  emit run twice delivers once. When the process stops halfway, the keyed emit run again finds the
+  mark, writes the missing deliveries (their ids derive from the message and the endpoint, so
+  none is written twice) and clears it. An emit without a key that stops halfway leaves a marked
+  message nobody sees; its deliveries die after the five minutes.
 - The write of a try changes the delivery first and adds its attempt after; an attempt lost in
   between is only missing from the log.
 

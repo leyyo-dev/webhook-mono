@@ -1,5 +1,14 @@
-import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { randomBytes } from 'node:crypto';
+import {
+  backgroundWork,
+  config,
+  provider,
+  scheduledRounds,
+  settings,
+  testResets,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentChangedError, documents, type DocumentBase } from '@leyyo/document';
 import { DocumentCosmos } from '@leyyo/document-cosmos';
@@ -9,6 +18,17 @@ import { dynamodb } from '@leyyo/document-dynamodb/sdk';
 import { DocumentFirestore } from '@leyyo/document-firestore';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 import { DocumentMemory } from '@leyyo/document/testing';
+import { MemoryHttpClientProvider } from '@leyyo/http/testing';
+import { dataProtection, keyRing } from '@leyyo/protect';
+import { MemoryKeyStore } from '@leyyo/protect/testing';
+import {
+  WebhookSettings,
+  webhookEndpoints,
+  webhooks,
+  type EmittedMessage,
+  type SendRound,
+} from '@leyyo/webhook';
+import { memoryWebhookReceiver, type MemoryWebhookReceiver } from '@leyyo/webhook/testing';
 import { webhookStoreSuite } from '@leyyo/webhook-testing';
 import { documentWebhookStore } from '@leyyo/webhook-document';
 
@@ -23,6 +43,33 @@ const memory = async (name?: string): Promise<DocumentMemory> => {
   await store.connect();
   return store;
 };
+
+const T = '2026-11-26T09:00:00.000Z';
+
+const messageRecord = (body = '{}') => ({
+  id: 'msg-1',
+  owner: 'org-1',
+  type: 'invoices.invoice-paid',
+  body,
+  createdAt: T,
+});
+
+const deliveryRecord = (id: string, endpointId = 'ep-1') => ({
+  id,
+  messageId: 'msg-1',
+  endpointId,
+  owner: 'org-1',
+  status: 'pending' as const,
+  attempt: 0,
+  nextAt: T,
+  createdAt: T,
+});
+
+/** The prototype of the memory store's collections, to put a step between two writes. */
+const collectionProto = (base: DocumentBase) =>
+  Object.getPrototypeOf(base.collection('webhook_messages')) as {
+    insert: (this: { readonly name: string }, key: string, value: unknown) => Promise<unknown>;
+  };
 
 /** Removes every document of the four collections of a prefix, so a test starts empty. */
 const empty = async (store: DocumentBase, prefix: string): Promise<void> => {
@@ -75,47 +122,75 @@ describe('memory', () => {
     );
   });
 
-  test('[webhook-t75] a message that lost the race to another emit with its key takes its deliveries back', async () => {
+  test('[webhook-t137] writes the message first and hides it until its deliveries are written; a claim in between finds no message', async () => {
     const base = await memory();
     const store = documentWebhookStore(base, { shouldCreateCollections: true });
     await store.open();
-    const message = {
-      id: 'msg-1',
-      owner: 'org-1',
-      type: 'invoices.invoice-paid',
-      body: '{}',
-      createdAt: '2026-11-26T09:00:00.000Z',
-    };
-    const delivery = {
-      id: 'd-1',
-      messageId: 'msg-1',
-      endpointId: 'ep-1',
-      owner: 'org-1',
-      status: 'pending' as const,
-      attempt: 0,
-      nextAt: '2026-11-26T09:00:00.000Z',
-      createdAt: '2026-11-26T09:00:00.000Z',
-    };
-    // The other emit inserts the message between the check and the insert of this one.
-    const proto = Object.getPrototypeOf(base.collection('webhook_messages')) as {
-      insert: (this: { readonly name: string }, key: string, value: unknown) => Promise<unknown>;
-    };
+    const message = messageRecord();
+    const order: string[] = [];
+    const seen: unknown[] = [];
+    const proto = collectionProto(base);
     const insert = proto.insert;
-    let isRaced = false;
     proto.insert = async function (this: { readonly name: string }, key, value) {
-      if (!isRaced && key === 'msg-1') {
-        isRaced = true;
-        await insert.call(this, key, value);
+      order.push(key);
+      const written = await insert.call(this, key, value);
+      if (key === 'd-1') {
+        // A running sender claims d-1 before the emit is done: the message is not there yet.
+        const claimed = await store.claimDue({
+          now: new Date(T),
+          limit: 10,
+          owner: 'p1',
+          until: new Date(Date.parse(T) + 60_000),
+        });
+        seen.push(
+          claimed.map((d) => d.id),
+          await store.findMessage('msg-1'),
+        );
+      }
+      return written;
+    };
+    try {
+      assert.equal(
+        await store.addMessage(message, [deliveryRecord('d-1'), deliveryRecord('d-2', 'ep-2')]),
+        'added',
+      );
+    } finally {
+      proto.insert = insert;
+    }
+    assert.deepEqual(order, ['msg-1', 'd-1', 'd-2']);
+    assert.deepEqual(seen, [['d-1'], undefined]);
+    assert.deepEqual(await store.findMessage('msg-1'), message);
+  });
+
+  test('[webhook-t138] a keyed emit that finds its message still being written writes only the missing deliveries and finishes it', async () => {
+    const base = await memory();
+    const store = documentWebhookStore(base, { shouldCreateCollections: true });
+    await store.open();
+    const deliveries = [deliveryRecord('d-1'), deliveryRecord('d-2', 'ep-2')];
+    // The first emit stops after its first delivery.
+    const proto = collectionProto(base);
+    const insert = proto.insert;
+    proto.insert = async function (this: { readonly name: string }, key, value) {
+      if (key === 'd-2') {
+        throw new TypeError('the process stopped');
       }
       return insert.call(this, key, value);
     };
     try {
-      assert.equal(await store.addMessage(message, [delivery]), 'kept');
+      await assert.rejects(store.addMessage(messageRecord(), deliveries), TypeError);
     } finally {
       proto.insert = insert;
     }
-    assert.equal(await store.findDelivery('d-1'), undefined);
-    assert.equal(await store.removeEndpoint('ep-missing'), false);
+    assert.equal(await store.findMessage('msg-1'), undefined);
+    assert.ok((await store.findDelivery('d-1')) !== undefined);
+    // Its retry with the key: the same message id, the same delivery ids.
+    assert.equal(await store.addMessage(messageRecord('{"again":true}'), deliveries), 'kept');
+    assert.deepEqual(await store.findMessage('msg-1'), messageRecord());
+    const listed = await store.listDeliveries({ messageId: 'msg-1' }, { limit: 10, offset: 0 });
+    assert.deepEqual(listed.items.map((d) => d.id).sort(), ['d-1', 'd-2']);
+    // A message that is complete is kept as it is, and nothing is written.
+    assert.equal(await store.addMessage(messageRecord(), [deliveryRecord('d-3', 'ep-3')]), 'kept');
+    assert.equal(await store.findDelivery('d-3'), undefined);
   });
 
   test('[webhook-t111] a claim that loses a delivery to another pod fills its batch with the next ones', async () => {
@@ -169,6 +244,103 @@ describe('memory', () => {
     } finally {
       proto.replace = replace;
     }
+  });
+});
+
+describe('the sender on the document store', () => {
+  const T0 = new Date(T);
+  let receiver: MemoryWebhookReceiver;
+  let base: DocumentMemory;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64') })],
+    });
+    dataProtection.configure({ store: new MemoryKeyStore() });
+    await keyRing.refresh();
+    settings.get(WebhookSettings);
+    settings.$testSet(WebhookSettings, { jitter: 0 });
+    base = await memory();
+    const store = documentWebhookStore(base, { shouldCreateCollections: true });
+    await store.open();
+    webhooks.use(store);
+    receiver = memoryWebhookReceiver();
+    MemoryHttpClientProvider.create().client({ timeoutMs: 1000 }).handle(receiver.handle).attach();
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await webhooks.stop();
+    scheduledRounds.$testReset();
+    backgroundWork.$testReset();
+    await testResets.$testRun();
+    settings.$testReset();
+    provider.$testClear('http-client');
+    config.$testReset();
+    for (const store of documents.list()) {
+      await store.close();
+    }
+    documents.$testReset();
+  });
+
+  const endpoint = (types: readonly string[]) =>
+    webhookEndpoints.create({ owner: 'org-1', url: 'https://hooks.example.com/in', types });
+
+  const paid = { owner: 'org-1', type: 'invoices.invoice-paid', data: { invoiceId: 'inv-1' } };
+
+  test('[webhook-t139] a sender round that runs while an emit is writing puts its deliveries back and sends them once the emit is done', async () => {
+    await endpoint(['invoices.*']);
+    await endpoint(['*']);
+    const proto = collectionProto(base);
+    const insert = proto.insert;
+    const rounds: SendRound[] = [];
+    proto.insert = async function (this: { readonly name: string }, key, value) {
+      const written = await insert.call(this, key, value);
+      if (rounds.length === 0 && key.startsWith('dlv_')) {
+        // A running sender claims the first delivery before the emit has written the rest.
+        rounds.push(await webhooks.runDue(T0));
+      }
+      return written;
+    };
+    let emitted: EmittedMessage;
+    try {
+      emitted = await webhooks.emit(paid);
+    } finally {
+      proto.insert = insert;
+    }
+    assert.equal(emitted.outcome, 'added');
+    assert.equal(rounds[0]?.postponed, 1);
+    assert.equal(rounds[0].dead, 0);
+    assert.equal(receiver.calls.length, 0);
+    vi.setSystemTime(new Date(T0.getTime() + 5_000));
+    assert.equal((await webhooks.runDue(new Date(T0.getTime() + 5_000))).succeeded, 2);
+    assert.equal(receiver.calls.length, 2);
+    const listed = await webhooks.listDeliveries({ messageId: emitted.messageId });
+    assert.deepEqual(
+      listed.items.map((d) => d.status),
+      ['succeeded', 'succeeded'],
+    );
+  });
+
+  test('[webhook-t140] a keyed emit run twice at the same time delivers once to each endpoint', async () => {
+    await endpoint(['invoices.*']);
+    await endpoint(['*']);
+    const [first, second] = await Promise.all([
+      webhooks.emit({ ...paid, key: 'invoice-paid:1' }),
+      webhooks.emit({ ...paid, key: 'invoice-paid:1' }),
+    ]);
+    assert.equal(first.messageId, second.messageId);
+    assert.deepEqual([first.outcome, second.outcome].sort(), ['added', 'kept']);
+    assert.equal(
+      (await webhooks.listDeliveries({ messageId: first.messageId })).pagination.total,
+      2,
+    );
+    assert.equal((await webhooks.runDue(T0)).succeeded, 2);
+    assert.equal(receiver.calls.length, 2);
+    assert.equal((await webhooks.runDue(new Date(T0.getTime() + 60_000))).succeeded, 0);
   });
 });
 

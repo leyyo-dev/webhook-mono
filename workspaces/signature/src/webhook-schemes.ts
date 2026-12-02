@@ -52,12 +52,26 @@ export interface WebhookSchemeInput {
 /** A webhook that passed `webhookSchemes.verify`. */
 export interface VerifiedSchemeWebhook {
   /**
-   * The id of the message, the same on every try, when the scheme sends one in a header:
+   * The id of the message as the sender names it, when the scheme sends one in a header:
    * `webhook-id` (`standard`), `X-GitHub-Delivery` (`github`), `X-Shopify-Webhook-Id`
-   * (`shopify`), `Upstash-Message-Id` (`qstash`). Stripe has it in the body (`id` of the event),
-   * Slack has none.
+   * (`shopify`), `Upstash-Message-Id` (`qstash`). Only `webhook-id` is signed: the others are for
+   * logs and support, never to drop a repeat by (a replay may change them); use `key`.
    */
   readonly id?: string;
+  /**
+   * What a receiver drops a repeat by: a value the signature fixes, so a replay with changed
+   * headers keeps it. `standard`: `webhook-id` (signed, the same on every try). `qstash`: the
+   * `jti` claim of the signed token. `github`, `shopify`, `stripe`, `slack`: the SHA-256 (hex) of
+   * the signature that matched; GitHub and Shopify sign the body alone, so two deliveries of the
+   * same body share it, and Stripe and Slack sign a timestamp, so each try of theirs has its own.
+   */
+  readonly key: string;
+  /**
+   * When the same call stops passing `verify`, in epoch milliseconds: its signed time plus the
+   * tolerance (`stripe`, `slack`: the timestamp; `qstash`: the `exp` claim). A receiver need not
+   * keep `key` longer. Not given when nothing signed bounds it (`standard`, `github`, `shopify`).
+   */
+  readonly keyUntilMs?: number;
   /**
    * The signed timestamp in Unix seconds: `standard`, `stripe` and `slack`; for `qstash` the `iat`
    * claim of its token, when it has one.
@@ -89,8 +103,10 @@ export interface WebhookSchemes {
 class WebhookSchemesImpl implements WebhookSchemes {
   verify(input: WebhookSchemeInput): VerifiedSchemeWebhook {
     switch (input.scheme) {
-      case 'standard':
-        return webhookSignature.verify(input);
+      case 'standard': {
+        const verified = webhookSignature.verify(input);
+        return { ...verified, key: verified.id };
+      }
       case 'stripe':
         return this._stripe(input);
       case 'github':
@@ -135,8 +151,8 @@ class WebhookSchemesImpl implements WebhookSchemes {
     const given = pairs.flatMap(([k, v]) => (k === 'v1' && v !== undefined ? [v] : []));
     const timestampS = this._fresh(input, timestamp);
     const data = this._joined(`${String(timestampS)}.`, input.body);
-    this._match(secrets, given, (s) => webhookHmac.hmac('sha256', s, data, 'hex'));
-    return { timestampS };
+    const matched = this._match(secrets, given, (s) => webhookHmac.hmac('sha256', s, data, 'hex'));
+    return { timestampS, key: this._keyOf(matched), keyUntilMs: this._until(input, timestampS) };
   }
 
   /** `X-Slack-Signature: v0=<hex>` over `v0:{X-Slack-Request-Timestamp}:{body}`. */
@@ -147,8 +163,8 @@ class WebhookSchemesImpl implements WebhookSchemes {
     const timestampS = this._fresh(input, timestamp);
     const data = this._joined(`v0:${String(timestampS)}:`, input.body);
     const given = signature.startsWith('v0=') ? [signature.slice(3)] : [];
-    this._match(secrets, given, (s) => webhookHmac.hmac('sha256', s, data, 'hex'));
-    return { timestampS };
+    const matched = this._match(secrets, given, (s) => webhookHmac.hmac('sha256', s, data, 'hex'));
+    return { timestampS, key: this._keyOf(matched), keyUntilMs: this._until(input, timestampS) };
   }
 
   /** A scheme that signs the body alone, in one header with a prefix, its id in another. */
@@ -159,15 +175,19 @@ class WebhookSchemesImpl implements WebhookSchemes {
     const secrets = this._secretsOf(input);
     const signature = webhookHeaderReader.get(input.headers, header);
     const given = signature.startsWith(prefix) ? [signature.slice(prefix.length)] : [];
-    this._match(secrets, given, (s) => webhookHmac.hmac('sha256', s, input.body, encoding));
+    const matched = this._match(secrets, given, (s) =>
+      webhookHmac.hmac('sha256', s, input.body, encoding),
+    );
     const id = webhookHeaderReader.find(input.headers, idHeader);
-    return id === undefined ? {} : { id };
+    return { ...(id === undefined ? {} : { id }), key: this._keyOf(matched) };
   }
 
   /**
    * `Upstash-Signature`: a JWT (HS256) under the current or the next signing key, with `iss`
    * `Upstash`, `sub` the address called (checked against `url` when given), `exp` and `nbf` within
-   * the tolerance, and `body` the base64url SHA-256 of the body. Its id is `Upstash-Message-Id`.
+   * the tolerance, and `body` the base64url SHA-256 of the body. Its key is the signed `jti` claim
+   * (the hash of the token's signature when it has none), kept until `exp`; its id is
+   * `Upstash-Message-Id`, outside the token.
    * @see https://upstash.com/docs/qstash/howto/signature
    */
   private _qstash(input: WebhookSchemeInput): VerifiedSchemeWebhook {
@@ -183,7 +203,7 @@ class WebhookSchemesImpl implements WebhookSchemes {
     ) {
       throw new WebhookSignatureInvalidError();
     }
-    this._match(secrets, [signature], (s) =>
+    const matched = this._match(secrets, [signature], (s) =>
       webhookHmac
         .hmac('sha256', s, `${head}.${payload}`, 'base64')
         .replace(/=+$/, '')
@@ -224,9 +244,12 @@ class WebhookSchemesImpl implements WebhookSchemes {
     }
     const id = webhookHeaderReader.find(input.headers, 'Upstash-Message-Id');
     const iat = claims['iat'];
+    const jti = claims['jti'];
     return {
       ...(id === undefined ? {} : { id }),
       ...(typeof iat === 'number' ? { timestampS: iat } : {}),
+      key: typeof jti === 'string' && jti !== '' ? jti : this._keyOf(matched),
+      keyUntilMs: this._until(input, exp),
     };
   }
 
@@ -250,16 +273,32 @@ class WebhookSchemesImpl implements WebhookSchemes {
     return Number(timestamp);
   }
 
-  /** Whether a given signature equals the one of a secret; `WebhookSignatureInvalidError` else. */
+  /**
+   * The signature, as computed here, that a given one equals under one of the secrets;
+   * `WebhookSignatureInvalidError` when none does. The computed one, never the given text, so a
+   * key made from it cannot be changed by writing the same signature another way.
+   */
   private _match(
     secrets: readonly string[],
     given: readonly string[],
     expectedOf: (secret: string) => string,
-  ): void {
+  ): string {
     const expected = given.length === 0 ? [] : secrets.map(expectedOf);
-    if (!given.some((g) => expected.some((e) => webhookHmac.isEqual(e, g)))) {
+    const matched = expected.find((e) => given.some((g) => webhookHmac.isEqual(e, g)));
+    if (matched === undefined) {
       throw new WebhookSignatureInvalidError();
     }
+    return matched;
+  }
+
+  /** The key of a call by the signature that matched: its SHA-256, in hex. */
+  private _keyOf(signature: string): string {
+    return createHash('sha256').update(signature, 'utf8').digest('hex');
+  }
+
+  /** When a call signed at `signedS` stops passing: that time plus the tolerance, in ms. */
+  private _until(input: WebhookSchemeInput, signedS: number): number {
+    return signedS * 1000 + (input.toleranceMs ?? WEBHOOK_TOLERANCE_MS);
   }
 
   /** A text prefix and the body, as bytes. */

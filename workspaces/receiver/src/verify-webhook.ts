@@ -10,7 +10,11 @@ import { FQN } from './namespace.ts';
 import { WebhookInProgressError } from './errors/webhook-in-progress.error.ts';
 import { memoryWebhookIdStore, type WebhookIdStore } from './webhook-id-store.ts';
 
-/** How long a handled id is kept by default: 24 hours, longer than the retries of the senders. */
+/**
+ * How long a handled message is kept by default: 24 hours, longer than the retries of the senders.
+ * It is a dedupe window, not a replay guard: a scheme that signs no time (`github`, `shopify`)
+ * passes the same call again after it.
+ */
 export const WEBHOOK_KEEP_MS = 86_400_000;
 
 /** How long a call holds its id while it runs, at most, by default: 5 minutes. */
@@ -42,12 +46,17 @@ export interface VerifyWebhookOptions {
    */
   readonly url?: string | (() => string | Promise<string>);
   /**
-   * Where the ids of handled messages are kept, so a message runs once; a memory store of the pod
-   * by default, `false` to run every call. Only schemes that send an id use it: `standard`,
-   * `github`, `shopify`, `qstash`.
+   * Where the keys of handled messages are kept, so a message runs once within `keepMs`; a memory
+   * store of the pod by default, `false` to run every call. The key is what the signature fixes
+   * (`key` of `webhookSchemes.verify`), never an unsigned header, and not the path: one store
+   * dedupes a message across the routes that share it.
    */
   readonly ids?: WebhookIdStore | false;
-  /** How long a handled id is kept; `WEBHOOK_KEEP_MS` (24 hours) by default. */
+  /**
+   * How long a handled message is kept; `WEBHOOK_KEEP_MS` (24 hours) by default, shorter when the
+   * signature stops passing sooner (the `exp` of `qstash`, the timestamp of `stripe` and `slack`).
+   * A dedupe window, not a replay guard: handlers must be idempotent.
+   */
   readonly keepMs?: number;
   /**
    * How long a call holds its id while its handler runs, at most; `WEBHOOK_RUNNING_MS` (5 minutes)
@@ -57,12 +66,20 @@ export interface VerifyWebhookOptions {
   readonly runningMs?: number;
 }
 
+/** A message to run once: the store, its key, the id for errors and how long it is kept. */
+interface OnceInput {
+  readonly ids: WebhookIdStore;
+  readonly key: string;
+  readonly id: string;
+  readonly keepMs: number;
+}
+
 /** The work of `@VerifyWebhook`: the signature first, then the message once. */
 class WebhookGate {
   /** The memory store of the pod, made on the first route that needs it. */
   private _podIds: WebhookIdStore | undefined;
 
-  /** Verifies the call, then runs it once per message id. */
+  /** Verifies the call, then runs it once per signed key. */
   async run(
     ctx: HandlerContext,
     options: VerifyWebhookOptions,
@@ -77,7 +94,7 @@ class WebhookGate {
     const secrets =
       typeof options.secrets === 'function' ? await options.secrets() : options.secrets;
     const url = typeof options.url === 'function' ? await options.url() : options.url;
-    const { id } = webhookSchemes.verify({
+    const verified = webhookSchemes.verify({
       scheme,
       body: request.rawBody,
       headers: request.headers,
@@ -87,15 +104,29 @@ class WebhookGate {
       ...(url === undefined ? {} : { url }),
     });
     const ids = options.ids === false ? undefined : (options.ids ?? this._pod());
-    if (id === undefined || ids === undefined) {
+    if (ids === undefined) {
       return call();
     }
-    return this._once({ ids, key: `${scheme}:${request.path}:${id}`, id }, options, call);
+    // The key is signed: a replay with a changed id header is the same message (21-02). No path
+    // in it: the same delivery on two routes of one store is one (21-01).
+    const keepMs = options.keepMs ?? WEBHOOK_KEEP_MS;
+    const untilMs = verified.keyUntilMs;
+    return this._once(
+      {
+        ids,
+        key: `${scheme}:${verified.key}`,
+        id: verified.id ?? verified.key,
+        keepMs:
+          untilMs === undefined ? keepMs : Math.min(keepMs, Math.max(untilMs - Date.now(), 1)),
+      },
+      options,
+      call,
+    );
   }
 
   /** Runs a message once: a handled one answers without the handler, a running one 409. */
   private async _once(
-    { ids, key, id }: { readonly ids: WebhookIdStore; readonly key: string; readonly id: string },
+    { ids, key, id, keepMs }: OnceInput,
     options: VerifyWebhookOptions,
     call: () => Promise<unknown>,
   ): Promise<unknown> {
@@ -114,7 +145,7 @@ class WebhookGate {
       await ids.release(key);
       throw e;
     }
-    await ids.complete(key, options.keepMs ?? WEBHOOK_KEEP_MS);
+    await ids.complete(key, keepMs);
     return result;
   }
 
@@ -169,10 +200,11 @@ const def = defineInterceptor<VerifyWebhookOptions>({
  * It checks the signature over the raw body of the call (`HttpRequest.rawBody`) before the other
  * checks and the input pipeline, so a forged or changed call never reaches the handler (401:
  * `WebhookHeaderAbsentError`, `WebhookTimestampStaleError`, `WebhookSignatureInvalidError` of
- * `@leyyo/webhook-signature`). With an id in the call (`standard`, `github`, `shopify`) it runs a
- * message once: a repeat of a handled message is answered without running the handler, one still
- * running answers 409 (`WebhookInProgressError`), and a failed handler frees the id for the next
- * try. It is the route's security (tag `security`); on an application with security for every
+ * `@leyyo/webhook-signature`). It runs a message once within `keepMs` (24 hours), by a key the
+ * signature fixes: a repeat of a handled message is answered without running the handler, one
+ * still running answers 409 (`WebhookInProgressError`), and a failed handler frees the key for the
+ * next try. A dedupe, not a replay guard: GitHub and Shopify sign no time, so the same call passes
+ * again after `keepMs`; handlers must be idempotent. It is the route's security (tag `security`); on an application with security for every
  * route, put `@Public()` next to it. The route returns nothing: a repeat answers without a body.
  */
 export const VerifyWebhook = def.factory((options: VerifyWebhookOptions) => def.decorate(options));

@@ -103,6 +103,15 @@ const MAX_REPLY_BYTES = 1_048_576;
 const HEAD_BYTES = 1024;
 /** How often old attempts are removed. */
 const PRUNE_EVERY_MS = 600_000;
+/**
+ * How long the deliveries of a message the store does not give yet wait for it, by their
+ * `createdAt`: a store without transactions writes the message first but shows it only once its
+ * deliveries are written, and the emit may run on another pod with another clock. Fixed and
+ * generous, not `leaseMs`; after it, the message counts as removed.
+ */
+const MESSAGE_WRITE_MS = 300_000;
+/** How long such a delivery is put back before it looks for its message again. */
+const MESSAGE_RETRY_MS = 5_000;
 const DECODER = new TextDecoder('utf-8', { fatal: false });
 
 const emptyRound = (): Record<DeliveryOutcome, number> => ({
@@ -327,6 +336,11 @@ class WebhookSenderImpl implements WebhookSender {
     try {
       const message = await this._messageOf(state, delivery.messageId);
       if (message === undefined) {
+        // Not yet, while the emit may still be writing it; removed only after that.
+        if (at.getTime() - Date.parse(delivery.createdAt) < MESSAGE_WRITE_MS) {
+          await store.postpone(delivery.id, this._owner, new Date(at.getTime() + MESSAGE_RETRY_MS));
+          return 'postponed';
+        }
         return await this._die(state, delivery, 'message-removed');
       }
       let url: string;

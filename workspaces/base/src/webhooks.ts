@@ -179,7 +179,11 @@ class WebhooksImpl implements Webhooks {
     const endpoints = (await store.endpointsOf(input.owner)).filter((e) =>
       only === undefined ? eventTypeTool.matches(e.types, input.type) : only.has(e.id),
     );
-    const deliveries = endpoints.map((e) => this._deliveryOf(message, e.id, now));
+    // The ids derive from the message and the endpoint: a keyed emit that finishes one that stopped
+    // halfway writes the same deliveries, never a second one to an endpoint.
+    const deliveries = endpoints.map((e) =>
+      this._deliveryOf(message, e.id, now, webhookIds.deliveryOf(message.id, e.id)),
+    );
     const outcome = await store.addMessage(message, deliveries);
     return {
       messageId: message.id,
@@ -212,7 +216,7 @@ class WebhooksImpl implements Webhooks {
     const now = new Date();
     const ids: string[] = [];
     for (const endpointId of endpointIds) {
-      const delivery = this._deliveryOf(message, endpointId, now);
+      const delivery = this._deliveryOf(message, endpointId, now, webhookIds.create('dlv'));
       await store.addDelivery(delivery);
       ids.push(delivery.id);
     }
@@ -310,9 +314,10 @@ class WebhooksImpl implements Webhooks {
     message: WebhookMessageRecord,
     endpointId: string,
     now: Date,
+    id: string,
   ): WebhookDeliveryRecord {
     return {
-      id: webhookIds.create('dlv'),
+      id,
       messageId: message.id,
       endpointId,
       owner: message.owner,

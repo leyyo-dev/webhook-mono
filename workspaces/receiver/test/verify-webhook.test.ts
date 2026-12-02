@@ -13,13 +13,43 @@ const SECRET = webhookSignature.createSecret();
 const GITHUB_SECRET = 'gh-secret';
 const QSTASH_KEY = 'sig_7kYjw48mhY7kAjqNGcy6cr29RJ6r';
 const QSTASH_URL = 'https://velo.example/hooks/qstash';
+const SHOPIFY_SECRET = 'shpss_secret';
 const ids: WebhookIdStore = memoryWebhookIdStore();
 
+/** What `complete` of the qstash store was given: the key and how long it is kept. */
+const completed: { key: string; keepMs: number }[] = [];
+const memory = memoryWebhookIdStore();
+/** A memory store that writes down what it completes. */
+const qstashIds: WebhookIdStore = {
+  claim: (key, ttlMs) => memory.claim(key, ttlMs),
+  complete: (key, keepMs) => {
+    completed.push({ key, keepMs });
+    return memory.complete(key, keepMs);
+  },
+  release: (key) => memory.release(key),
+};
+
+/** The routes whose handlers count what they saw. */
+type Route =
+  | 'standard'
+  | 'copy'
+  | 'github'
+  | 'githubOnce'
+  | 'shopify'
+  | 'slow'
+  | 'flaky'
+  | 'qstash'
+  | 'qstashOnce';
+
 /** What the handlers saw: the parsed bodies, by route. */
-const seen: Record<'standard' | 'github' | 'slow' | 'flaky' | 'qstash', unknown[]> = {
+const seen: Record<Route, unknown[]> = {
   qstash: [],
+  qstashOnce: [],
   standard: [],
+  copy: [],
   github: [],
+  githubOnce: [],
+  shopify: [],
   slow: [],
   flaky: [],
 };
@@ -60,6 +90,46 @@ class HooksApi {
     return Promise.resolve();
   }
 
+  @Post('/standard-copy')
+  @VerifyWebhook({ secrets: [SECRET], ids })
+  @Input('unknown')
+  @Output('undefined')
+  @Status(204)
+  copy(input: unknown): Promise<void> {
+    seen.copy.push(input);
+    return Promise.resolve();
+  }
+
+  @Post('/github-once')
+  @VerifyWebhook({ scheme: 'github', secrets: [GITHUB_SECRET], ids })
+  @Input('unknown')
+  @Output('undefined')
+  @Status(204)
+  githubOnce(input: unknown): Promise<void> {
+    seen.githubOnce.push(input);
+    return Promise.resolve();
+  }
+
+  @Post('/shopify')
+  @VerifyWebhook({ scheme: 'shopify', secrets: [SHOPIFY_SECRET], ids })
+  @Input('unknown')
+  @Output('undefined')
+  @Status(204)
+  shopify(input: unknown): Promise<void> {
+    seen.shopify.push(input);
+    return Promise.resolve();
+  }
+
+  @Post('/qstash-once')
+  @VerifyWebhook({ scheme: 'qstash', secrets: [QSTASH_KEY], url: QSTASH_URL, ids: qstashIds })
+  @Input('unknown')
+  @Output('undefined')
+  @Status(204)
+  qstashOnce(input: unknown): Promise<void> {
+    seen.qstashOnce.push(input);
+    return Promise.resolve();
+  }
+
   @Post('/slow')
   @VerifyWebhook({ secrets: [SECRET], ids })
   @Input('unknown')
@@ -92,6 +162,9 @@ class HooksController extends HooksApi {}
 
 let base = '';
 
+/** The `n` of a body the handlers saw. */
+const nOf = (body: unknown): number => (body as { n?: number }).n ?? -1;
+
 /** Posts a body with headers to a route of `/hooks`. */
 const post = (path: string, body: string, headers: Record<string, string>): Promise<Response> =>
   fetch(`${base}/hooks${path}`, {
@@ -105,8 +178,28 @@ const signed = (id: string, body: string): Record<string, string> => ({
   ...webhookSignature.sign({ id, body, secrets: [SECRET] }),
 });
 
-/** An `Upstash-Signature` of a body for an address, signed now. */
-const qstashSigned = (body: string, sub: string): Record<string, string> => {
+/** An `X-Hub-Signature-256` of a body. */
+const githubSigned = (body: string, delivery: string): Record<string, string> => ({
+  'X-Hub-Signature-256': `sha256=${createHmac('sha256', GITHUB_SECRET).update(body).digest('hex')}`,
+  'X-GitHub-Delivery': delivery,
+});
+
+/** An `X-Shopify-Hmac-Sha256` of a body. */
+const shopifySigned = (body: string, id: string): Record<string, string> => ({
+  'X-Shopify-Hmac-Sha256': createHmac('sha256', SHOPIFY_SECRET).update(body).digest('base64'),
+  'X-Shopify-Webhook-Id': id,
+});
+
+/**
+ * An `Upstash-Signature` of a body for an address, signed now, with the claims given over the
+ * usual ones, and an `Upstash-Message-Id`.
+ */
+const qstashSigned = (
+  body: string,
+  sub: string,
+  claims: Record<string, unknown> = {},
+  messageId = 'msg_1',
+): Record<string, string> => {
   const nowS = Math.floor(Date.now() / 1000);
   const head = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const payload = Buffer.from(
@@ -117,12 +210,16 @@ const qstashSigned = (body: string, sub: string): Record<string, string> => {
       nbf: nowS,
       exp: nowS + 300,
       body: createHash('sha256').update(body).digest('base64url'),
+      ...claims,
     }),
   ).toString('base64url');
   const signature = createHmac('sha256', QSTASH_KEY)
     .update(`${head}.${payload}`)
     .digest('base64url');
-  return { 'Upstash-Signature': `${head}.${payload}.${signature}`, 'Upstash-Message-Id': 'msg_1' };
+  return {
+    'Upstash-Signature': `${head}.${payload}.${signature}`,
+    'Upstash-Message-Id': messageId,
+  };
 };
 
 beforeAll(async () => {
@@ -260,5 +357,69 @@ describe('qstash on a route', () => {
     const passed = await post('/qstash', body, qstashSigned(body, QSTASH_URL));
     assert.equal(passed.status, 204);
     assert.equal(seen.qstash.length, 1);
+  });
+});
+
+describe('the run-once key is signed', () => {
+  test('[webhook-t144] github: a replay with another X-GitHub-Delivery runs once', async () => {
+    const body = '{"action":"opened","n":144}';
+    assert.equal((await post('/github-once', body, githubSigned(body, 'd-144'))).status, 204);
+    const replay = await post('/github-once', body, githubSigned(body, 'd-144-forged'));
+    assert.equal(replay.status, 204);
+    assert.equal(seen.githubOnce.length, 1);
+  });
+
+  test('[webhook-t145] shopify: a replay with another X-Shopify-Webhook-Id runs once', async () => {
+    const body = '{"order":145}';
+    assert.equal((await post('/shopify', body, shopifySigned(body, 'w-145'))).status, 204);
+    const replay = await post('/shopify', body, shopifySigned(body, 'w-145-forged'));
+    assert.equal(replay.status, 204);
+    assert.equal(seen.shopify.length, 1);
+  });
+
+  test('[webhook-t146] qstash: a replay with another Upstash-Message-Id runs once', async () => {
+    const body = '{"n":146}';
+    const headers = qstashSigned(body, QSTASH_URL, { jti: 'jwt_146' }, 'msg_146');
+    assert.equal((await post('/qstash-once', body, headers)).status, 204);
+    const replay = await post('/qstash-once', body, { ...headers, 'Upstash-Message-Id': 'msg_x' });
+    assert.equal(replay.status, 204);
+    assert.equal(seen.qstashOnce.filter((b) => nOf(b) === 146).length, 1);
+  });
+
+  test('[webhook-t147] two genuine deliveries with different signatures both run', async () => {
+    const [first, second] = ['{"n":1471}', '{"n":1472}'];
+    assert.equal((await post('/github-once', first, githubSigned(first, 'd-1471'))).status, 204);
+    assert.equal((await post('/github-once', second, githubSigned(second, 'd-1472'))).status, 204);
+    assert.equal((await post('/shopify', first, shopifySigned(first, 'w-1471'))).status, 204);
+    assert.equal((await post('/shopify', second, shopifySigned(second, 'w-1472'))).status, 204);
+    const body = '{"n":1473}';
+    for (const jti of ['jwt_1473a', 'jwt_1473b']) {
+      const answer = await post('/qstash-once', body, qstashSigned(body, QSTASH_URL, { jti }));
+      assert.equal(answer.status, 204);
+    }
+    assert.equal(seen.githubOnce.filter((b) => [1471, 1472].includes(nOf(b))).length, 2);
+    assert.equal(seen.shopify.filter((b) => [1471, 1472].includes(nOf(b))).length, 2);
+    assert.equal(seen.qstashOnce.filter((b) => nOf(b) === 1473).length, 2);
+  });
+
+  test('[webhook-t148] the same delivery on two paths of one store runs once', async () => {
+    const body = '{"n":148}';
+    const headers = signed('msg_t148', body);
+    assert.equal((await post('/standard', body, headers)).status, 204);
+    const before = seen.standard.length;
+    assert.equal((await post('/standard-copy', body, headers)).status, 204);
+    assert.equal(seen.copy.length, 0);
+    assert.equal(seen.standard.length, before);
+  });
+
+  test('[webhook-t149] qstash: the key is the jti of the signed token, kept until its exp when that is sooner than keepMs', async () => {
+    const body = '{"n":149}';
+    const exp = Math.floor(Date.now() / 1000) + 60;
+    const headers = qstashSigned(body, QSTASH_URL, { jti: 'jwt_149', exp }, 'msg_149');
+    assert.equal((await post('/qstash-once', body, headers)).status, 204);
+    const entry = completed.find((c) => c.key === 'qstash:jwt_149');
+    assert.ok(entry !== undefined, JSON.stringify(completed));
+    // exp plus the tolerance (5 minutes) from now: at most 6 minutes, far below 24 hours.
+    assert.ok(entry.keepMs > 0 && entry.keepMs <= 360_000, String(entry.keepMs));
   });
 });

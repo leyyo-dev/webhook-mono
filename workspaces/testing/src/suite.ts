@@ -143,6 +143,21 @@ export function webhookStoreSuite(name: string, create: () => Promise<WebhookSto
       assert.equal((await store.findDelivery('d-4'))?.nextAt, iso(5));
     });
 
+    test('[webhook-t136] two adds of one keyed message at the same time keep it once and write each delivery once', async () => {
+      const store = await create();
+      // A keyed emit on two pods: the same message id and, derived from it, the same delivery ids.
+      const deliveries = [deliveryOf('d-1', 0), deliveryOf('d-2', 0, { endpointId: 'ep-2' })];
+      const outcomes = await Promise.all([
+        store.addMessage(messageOf('msg-1'), deliveries),
+        store.addMessage(messageOf('msg-1', { body: '{}' }), deliveries),
+      ]);
+      assert.deepEqual([...outcomes].sort(), ['added', 'kept']);
+      assert.ok((await store.findMessage('msg-1')) !== undefined);
+      const listed = await store.listDeliveries({ messageId: 'msg-1' }, { limit: 10, offset: 0 });
+      assert.deepEqual(listed.items.map((d) => d.id).sort(), ['d-1', 'd-2']);
+      assert.equal(listed.total, 2);
+    });
+
     test('[webhook-t29] claims the due deliveries, the oldest first, at most the limit, and never twice while a claim holds', async () => {
       const store = await create();
       await store.addMessage(messageOf('msg-1'), [

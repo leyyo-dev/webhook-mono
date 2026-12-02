@@ -37,7 +37,8 @@ Stability: stable — follows semantic versioning from 1.0.
 # @leyyo/webhook-receiver
 
 Receives webhooks on routes of `@leyyo/server`: `@VerifyWebhook` checks the signature of a call
-over its raw body before anything else reads it, and runs each message once. It knows the
+over its raw body before anything else reads it, and runs each message once within 24 hours. It
+knows the
 [Standard Webhooks](https://www.standardwebhooks.com) spec (Svix, Resend, Clerk, `@leyyo/webhook`)
 and the schemes of Stripe, GitHub, Slack, Shopify and Upstash QStash, through `webhookSchemes` of
 `@leyyo/webhook-signature`.
@@ -84,6 +85,9 @@ class HooksApi {
   secures every route, put `@Public()` of `@leyyo/security` next to it.
 - The route returns nothing (`@Output('undefined')`): a repeat of a handled message answers
   without a body.
+- It promises a 24-hour dedupe (`keepMs`), not a replay guard: **handlers must be idempotent.**
+  GitHub and Shopify sign no timestamp, so the same captured call passes the signature again after
+  `keepMs`, and a sender that never got the answer may send a message again under a new key.
 
 ## Options
 
@@ -102,24 +106,39 @@ Options without `secrets` are a developer error, `leyyo.webhook.receiver.no-secr
 scheme is `leyyo.webhook.receiver.unknown-scheme`. Both stop the start, where the decorator is
 written.
 
-## Once per message
+## Once per message (a 24-hour dedupe)
 
-With an id in the call (`webhook-id`, `X-GitHub-Delivery`, `X-Shopify-Webhook-Id`) a message runs
-once:
+A message runs once within `keepMs`, by a key the signature fixes (`key` of
+`webhookSchemes.verify`), never by an unsigned header: a replay with a changed id header is the
+same message.
 
-| The id is        | The call                                                                 |
+| Scheme     | Key                                   | Kept                                                       |
+| ---------- | ------------------------------------- | ---------------------------------------------------------- |
+| `standard` | `webhook-id` (signed)                 | `keepMs`                                                   |
+| `github`   | the SHA-256 of the verified signature | `keepMs`                                                   |
+| `shopify`  | the SHA-256 of the verified signature | `keepMs`                                                   |
+| `stripe`   | the SHA-256 of the verified signature | until its timestamp leaves `toleranceMs`, at most `keepMs` |
+| `slack`    | the SHA-256 of the verified signature | until its timestamp leaves `toleranceMs`, at most `keepMs` |
+| `qstash`   | the `jti` claim of the verified token | until its `exp` (plus `toleranceMs`), at most `keepMs`     |
+
+| The key is       | The call                                                                 |
 | ---------------- | ------------------------------------------------------------------------ |
 | new              | is claimed (`runningMs` at most), runs, and is kept as done for `keepMs` |
 | done             | answers without running the handler, so the sender stops retrying        |
 | running          | answers 409 `WebhookInProgressError`, so the sender tries again later    |
 | failed last time | the failed handler freed it: the next try of the sender runs it          |
 
-- The key is the scheme, the path of the call and the id, so routes do not share ids.
-- The memory store (`memoryWebhookIdStore()`) serves one pod and keeps at most 100,000 ids. With
+- It is a dedupe, not a replay guard; handlers must be idempotent. GitHub and Shopify sign the body
+  alone, with no timestamp: the same call passes again once `keepMs` is over, and two deliveries
+  of the same body count as one within it. Stripe and Slack sign a timestamp, so each of their
+  tries is its own key (their handlers dedupe by the event id in the body); a replay within
+  `toleranceMs` runs once. QStash signs a new token on each retry, so a retry after an answer it
+  never got runs again.
+- The key is the scheme and the signed value, without the path: the same delivery on two routes
+  that share a store runs once.
+- The memory store (`memoryWebhookIdStore()`) serves one pod and keeps at most 100,000 keys. With
   several pods give a shared `WebhookIdStore` (`claim`, `complete`, `release`) on Redis or a table;
-  its `claim` must be atomic.
-- Stripe carries the id in the body (`id` of the event) and Slack none: their handlers dedupe by
-  the event themselves, or set `ids: false`.
+  its `claim` must be atomic. `ids: false` runs every call.
 
 ## Errors
 

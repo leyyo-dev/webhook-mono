@@ -49,6 +49,9 @@ export type DocumentRef = string | Token<DocumentBase> | DocumentBase;
  */
 type StoredDelivery = WebhookDeliveryRecord & { readonly availableAt?: string };
 
+/** A message as a document: the record, and `isWriting` until its deliveries are written. */
+type StoredMessage = WebhookMessageRecord & { readonly isWriting?: boolean };
+
 /** A record whose fields the store writes. */
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -69,6 +72,13 @@ const isDocumentStore = (value: unknown): value is DocumentBase => value instanc
 /** A value without `undefined` fields, as a document. */
 const documentOf = (value: object): DocumentValue =>
   JSON.parse(JSON.stringify(value)) as DocumentValue;
+
+/** The message without the mark of its write. */
+const messageOf = (stored: StoredMessage): WebhookMessageRecord => {
+  const copy: Mutable<StoredMessage> = { ...stored };
+  delete copy.isWriting;
+  return copy;
+};
 
 /** The delivery without its claim. */
 const unclaimed = (record: WebhookDeliveryRecord): Mutable<WebhookDeliveryRecord> => {
@@ -233,38 +243,39 @@ class DocumentWebhookStore implements WebhookStore {
   }
 
   /**
-   * Writes the deliveries first and the message last: the message's insert decides. When another
-   * emit with the key won, the deliveries written here are removed again; when the process stops
-   * in between, they find no message and die (`message-removed`) instead of being sent twice.
+   * Writes the message first, marked `isWriting`, then its deliveries, then clears the mark;
+   * `findMessage` does not see a marked message, and the sender puts back the deliveries of a
+   * message it cannot find while they are young. The message's insert decides between two emits
+   * with a key: the one that lost writes nothing, unless the message is still marked; then it
+   * writes the deliveries that are missing (their ids derive from the message and the endpoint, an
+   * existing one is left) and clears the mark, so a keyed emit finishes one that stopped halfway.
    */
   async addMessage(
     message: WebhookMessageRecord,
     deliveries: readonly WebhookDeliveryRecord[],
   ): Promise<'added' | 'kept'> {
     const c = this._ready();
-    if ((await c.messages.get(message.id)) !== undefined) {
-      return 'kept';
-    }
-    for (const delivery of deliveries) {
-      await this.addDelivery(delivery);
-    }
+    const writing: StoredMessage = { ...message, isWriting: true };
     try {
-      await c.messages.insert(message.id, documentOf(message));
-      return 'added';
+      await c.messages.insert(message.id, documentOf(writing));
     } catch (e) {
       if (!(e instanceof DocumentExistsError)) {
         throw e;
       }
-      for (const delivery of deliveries) {
-        await c.deliveries.remove(delivery.id).catch(() => undefined);
+      const found = await c.messages.get(message.id);
+      if ((found?.value as StoredMessage | undefined)?.isWriting === true) {
+        await this._finishMessage(message.id, deliveries);
       }
       return 'kept';
     }
+    await this._finishMessage(message.id, deliveries);
+    return 'added';
   }
 
   async findMessage(id: string): Promise<WebhookMessageRecord | undefined> {
     const found = await this._ready().messages.get(id);
-    return found === undefined ? undefined : (found.value as unknown as WebhookMessageRecord);
+    const stored = found?.value as StoredMessage | undefined;
+    return stored === undefined || stored.isWriting === true ? undefined : messageOf(stored);
   }
 
   async addDelivery(record: WebhookDeliveryRecord): Promise<void> {
@@ -447,6 +458,28 @@ class DocumentWebhookStore implements WebhookStore {
       }
     }
     return removed;
+  }
+
+  /** Writes the deliveries of a marked message that are missing, then clears its mark. */
+  private async _finishMessage(
+    id: string,
+    deliveries: readonly WebhookDeliveryRecord[],
+  ): Promise<void> {
+    const c = this._ready();
+    for (const delivery of deliveries) {
+      try {
+        await this.addDelivery(delivery);
+      } catch (e) {
+        if (!(e instanceof DocumentExistsError)) {
+          throw e;
+        }
+      }
+    }
+    await this._change<StoredMessage, undefined>(c.messages, id, undefined, (found) =>
+      found.isWriting === true
+        ? { write: messageOf(found), result: undefined }
+        : { result: undefined },
+    );
   }
 
   /** A change of a delivery, read and written guarded by its CAS. */

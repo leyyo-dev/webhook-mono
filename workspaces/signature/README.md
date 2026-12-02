@@ -83,7 +83,7 @@ const { id, timestampS } = webhookSignature.verify({
   secrets: [secret], // two during a rotation; any of them may match
   toleranceMs: 300_000, // the default (WEBHOOK_TOLERANCE_MS)
 });
-// keep `id` for a while (toleranceMs × 2) and drop a second call with it
+// `id` is signed: keep it past the sender's retries (24 hours) and drop a second call with it
 ```
 
 The checks, in order, each an error of its own (all 401, `UnauthorizedError`):
@@ -137,7 +137,7 @@ webhookSignature.publicKeyOf(secretKey); // whpk_...
 ```ts
 import { webhookSchemes } from '@leyyo/webhook-signature';
 
-const { id, timestampS } = webhookSchemes.verify({
+const { id, key, keyUntilMs, timestampS } = webhookSchemes.verify({
   scheme: 'stripe', // 'standard' | 'stripe' | 'github' | 'slack' | 'shopify' | 'qstash'
   body: rawBody,
   headers: req.headers,
@@ -145,20 +145,30 @@ const { id, timestampS } = webhookSchemes.verify({
 });
 ```
 
-| Scheme     | Header                                                                       | Signed content                                      | Id                     |
-| ---------- | ---------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------- |
-| `standard` | `webhook-signature`                                                          | see "Receiving"                                     | `webhook-id`           |
-| `stripe`   | `Stripe-Signature: t=<s>,v1=<hex>`                                           | `{t}.{body}`                                        | none (in the body)     |
-| `github`   | `X-Hub-Signature-256: sha256=<hex>`                                          | the body                                            | `X-GitHub-Delivery`    |
-| `slack`    | `X-Slack-Signature: v0=<hex>`, `X-Slack-Request-Timestamp`                   | `v0:{timestamp}:{body}`                             | none                   |
-| `shopify`  | `X-Shopify-Hmac-Sha256: <base64>`                                            | the body                                            | `X-Shopify-Webhook-Id` |
-| `qstash`   | `Upstash-Signature`: a JWT (HS256) under the current or the next signing key | its `body` claim: the base64url SHA-256 of the body | `Upstash-Message-Id`   |
+| Scheme     | Header                                                                       | Signed content                                      | Id (`id`)              | Key (`key`)                  |
+| ---------- | ---------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------- | ---------------------------- |
+| `standard` | `webhook-signature`                                                          | see "Receiving"                                     | `webhook-id` (signed)  | `webhook-id`                 |
+| `stripe`   | `Stripe-Signature: t=<s>,v1=<hex>`                                           | `{t}.{body}`                                        | none (in the body)     | SHA-256 of the signature     |
+| `github`   | `X-Hub-Signature-256: sha256=<hex>`                                          | the body                                            | `X-GitHub-Delivery`    | SHA-256 of the signature     |
+| `slack`    | `X-Slack-Signature: v0=<hex>`, `X-Slack-Request-Timestamp`                   | `v0:{timestamp}:{body}`                             | none                   | SHA-256 of the signature     |
+| `shopify`  | `X-Shopify-Hmac-Sha256: <base64>`                                            | the body                                            | `X-Shopify-Webhook-Id` | SHA-256 of the signature     |
+| `qstash`   | `Upstash-Signature`: a JWT (HS256) under the current or the next signing key | its `body` claim: the base64url SHA-256 of the body | `Upstash-Message-Id`   | the `jti` claim of the token |
 
+- `id` is the sender's name of the message, for logs and support. Only `webhook-id` is signed;
+  `X-GitHub-Delivery`, `X-Shopify-Webhook-Id` and `Upstash-Message-Id` are outside the signature,
+  so a replay may change them: never drop a repeat by `id`.
+- `key` is what a receiver drops a repeat by: a value the signature fixes. For a scheme keyed by
+  its signature it is the SHA-256 (hex) of the signature as computed here, so writing the same
+  signature another way never gives a new key. A `qstash` token without `jti` is keyed by its
+  signature too. `keyUntilMs` is when the same call stops passing (the signed timestamp of
+  `stripe` and `slack`, the `exp` of `qstash`, plus the tolerance); a receiver need not keep the
+  key longer.
 - Each is an HMAC-SHA256 compared in constant time; any of the secrets may match, and any `v1` of
   Stripe's header. The errors are those of "Receiving" (all 401).
 - Stripe and Slack sign a timestamp, checked against `toleranceMs` (5 minutes by default); GitHub
-  and Shopify sign none, so only their id keeps a replay out (`@VerifyWebhook` of
-  `@leyyo/webhook-receiver`).
+  and Shopify sign none, so the same call verifies again at any later time. A receiver keeps `key`
+  for a while to drop repeats (`@VerifyWebhook` of `@leyyo/webhook-receiver`: 24 hours); that is
+  a dedupe for a time, not a replay guard, and handlers must be idempotent.
 - `qstash` checks `iss` (`Upstash`), `exp` and `nbf` within the tolerance, and `sub` against `url`
   of the input (the address QStash called) when it is given; the secrets are the current and the
   next signing key (`sig_...`).

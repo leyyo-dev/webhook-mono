@@ -126,8 +126,25 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
 - The body is the envelope of the spec: `{ "type", "timestamp", "data" }`, JSON. `data` is the
   caller's object; it is never masked or reshaped, so the caller sends only what the receiver may see.
 - **Fan-out at emit.** `emit` writes the message and one delivery per active or paused endpoint of
-  the owner whose filters match, in one store write. An endpoint created later does not get older
-  messages; one paused now gets them when it resumes.
+  the owner whose filters match, in one store write where the store has transactions (SQL, the
+  memory store). An endpoint created later does not get older messages; one paused now gets them
+  when it resumes.
+- **The write order without a transaction** (the document store, review 21-39, 2026-12-02): the
+  message first, marked `isWriting`, then its deliveries, then the mark cleared; `findMessage`
+  does not see a marked message. The sender puts a delivery whose message it cannot find back
+  (5 s) while the delivery is younger than five minutes by its `createdAt` (fixed and generous,
+  not `leaseMs`: the emit may run on a pod with another clock), and kills it with
+  `message-removed` only after that. The message's insert decides between two keyed emits; the
+  one that lost writes no delivery. The deliveries of an emit have ids derived from the message
+  and the endpoint (UUID v5), so a keyed emit that finds the mark still set writes only the missing
+  ones and clears it, finishing an emit that stopped halfway, and never a second delivery to an
+  endpoint. The order before (deliveries first, the message last "so they die instead of being
+  sent twice") lost events: a running sender claimed a delivery before its message was written
+  and killed it, while `emit` returned success; and a delivery of the emit that lost the key's
+  race could be sent with the winner's message. Writing the deliveries unclaimable and opening
+  them after the message was rejected: a crash in between leaves them closed, and a keyed re-emit
+  answers `kept` without opening them. An emit without a key that stops halfway leaves a marked
+  message nobody sees; its deliveries die after the five minutes.
 - **Atomic with a record write.** `emit` does not join the caller's transaction. A webhook that must
   leave exactly when a record changes is emitted from the record's event through the outbox of
   `@leyyo/entity` (a handler of its relay); the relay delivers at least once, so the handler passes
@@ -163,8 +180,9 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
   this way instead of local events of `@leyyo/app-events`: no dependency, and the same pattern as
   the siblings). The writes of one endpoint's health run one by one within a round; two pods may
   still race on the streak, which the next dead delivery corrects.
-- **Without a try.** A delivery whose endpoint is removed or disabled, whose message is gone, or
-  whose secret cannot be read (its key revoked) dies with that error and no call. One whose
+- **Without a try.** A delivery whose endpoint is removed or disabled, whose message is gone (five
+  minutes after its `createdAt`, section 5), or whose secret cannot be read (its key revoked) dies
+  with that error and no call. One whose
   endpoint is paused is put back to `pausedUntil` (or `pauseMs` for a pause without an end), and
   one whose endpoint has `perEndpoint` calls running is put back to now.
 - **Order** is not kept: a retry may arrive after a later message. Receivers that need order read
@@ -219,16 +237,25 @@ metadata service, the cluster's services, localhost.
   `webhookSchemes.verify` before the other checks and the input pipeline, so a forged call is
   refused (401) before anything reads it. `secrets` may be a function, read on every call, so a
   secret from config changes without a restart.
-- A message runs once by its id (`standard`: `webhook-id`, `github`: `X-GitHub-Delivery`,
-  `shopify`: `X-Shopify-Webhook-Id`): the id is claimed in a `WebhookIdStore` before the handler
-  (at most 5 minutes), marked done after it (kept 24 hours, longer than the retries of the
-  senders) and freed when it fails. A repeat of a done message answers without running the
-  handler, so the sender stops retrying; a repeat of a running one answers 409
-  (`WebhookInProgressError`), so it tries later. The id is not kept for `toleranceMs` alone, as
-  first planned: a sender retries for hours with new timestamps and the same id.
-- The default store is in memory, per pod. Several pods share a store the application gives
-  (Redis, a SQL table); `false` turns it off. Stripe (the id is in the body) and Slack (none) have
-  no id: their handlers dedupe by the event id themselves.
+- A message runs once by a key the signature fixes (`key` of `webhookSchemes.verify`, 2026-12-02,
+  review 21-02): `standard` by `webhook-id` (signed); `github`, `shopify`, `stripe` and `slack` by
+  the SHA-256 of the signature that matched (as computed, so another spelling of it is refused,
+  never a new key); `qstash` by the `jti` claim of its token (the signature's hash without one).
+  The unsigned id headers (`X-GitHub-Delivery`, `X-Shopify-Webhook-Id`, `Upstash-Message-Id`) are
+  only `id`, for logs: keyed on them, a replay with a changed header ran again. The key is
+  claimed in a `WebhookIdStore` before the handler (at most 5 minutes), marked done after it and
+  freed when it fails. A repeat of a done message answers without running the handler, so the
+  sender stops retrying; a repeat of a running one answers 409 (`WebhookInProgressError`), so it
+  tries later.
+- The key is kept `keepMs` (24 hours, longer than the retries of the senders), shorter when the
+  same call stops passing sooner (`keyUntilMs`: the signed timestamp of `stripe` and `slack`, the
+  `exp` of `qstash`, plus the tolerance). It is a 24-hour dedupe, not a replay guard, and handlers
+  must be idempotent: GitHub and Shopify sign no timestamp, so a captured call passes again after
+  `keepMs`, and two deliveries of the same body count as one within it; QStash signs a new token
+  on each retry.
+- The key has no path (review 21-01): the same delivery on two routes that share a store runs
+  once. The default store is in memory, per pod, shared by the routes of the pod. Several pods
+  share a store the application gives (Redis, a SQL table); `false` turns it off.
 - The provider schemes live in `webhookSchemes` of `@leyyo/webhook-signature`, on
   `webhookHmac`. leyyo/payment-mono's drivers keep their own checks (their schemes carry more:
   PayPal's verification API, Adyen's HMAC over fields); they use `webhookHmac` for the parts.

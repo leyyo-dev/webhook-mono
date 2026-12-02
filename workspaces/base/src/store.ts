@@ -123,14 +123,20 @@ export interface WebhookStore {
   /** The endpoints of an owner that are not disabled: the ones a new message goes to. */
   endpointsOf(owner: string): Promise<readonly WebhookEndpointRecord[]>;
   /**
-   * Adds a message with its deliveries, together; `kept` writes nothing when a message has its id
-   * (a key used again).
+   * Adds a message with its deliveries; `kept` when a message has its id (a key used again). A
+   * store that writes them in one transaction writes nothing then. One that cannot writes the
+   * message first, marked as being written, then the deliveries, then clears the mark; `findMessage`
+   * does not see a marked message, and the sender puts the deliveries of a message it cannot find
+   * back while they are young (five minutes). A `kept` that finds the mark
+   * still set writes the deliveries that are missing (their ids derive from the message and the
+   * endpoint, so none is written twice) and clears it: a keyed emit finishes one that stopped
+   * halfway.
    */
   addMessage(
     message: WebhookMessageRecord,
     deliveries: readonly WebhookDeliveryRecord[],
   ): Promise<'added' | 'kept'>;
-  /** The message, or `undefined`. */
+  /** The message, or `undefined`; also `undefined` while it is being written. */
   findMessage(id: string): Promise<WebhookMessageRecord | undefined>;
   /** Adds a delivery of a message that is kept already (a replay). */
   addDelivery(record: WebhookDeliveryRecord): Promise<void>;

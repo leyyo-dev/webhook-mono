@@ -361,6 +361,7 @@ describe('sending', () => {
     assert.equal(await webhookEndpoints.remove(removed.id), false);
     assert.equal((await webhooks.runDue(at(0))).dead, 1);
     const kept = await endpointFor();
+    // Its message is gone for longer than an emit may take to write it.
     await store.addDelivery({
       id: 'dlv_orphan',
       messageId: 'msg_gone',
@@ -369,7 +370,7 @@ describe('sending', () => {
       status: 'pending',
       attempt: 0,
       nextAt: T0.toISOString(),
-      createdAt: T0.toISOString(),
+      createdAt: iso(-300_000),
     });
     receiver.answer = () => {
       throw new HttpClientAddressRefusedError({ host: 'hooks.example.com', address: '10.0.0.1' });
@@ -384,6 +385,55 @@ describe('sending', () => {
       (d) => d.lastError,
     );
     assert.ok(errors.includes('endpoint-removed'));
+  });
+
+  test('[webhook-t141] a delivery whose message is not written yet is put back while it is young and sent once the message is there', async () => {
+    const endpoint = await endpointFor();
+    // What a sender sees while a store without transactions is still writing an emit.
+    await store.addDelivery({
+      id: 'dlv_early',
+      messageId: 'msg_early',
+      endpointId: endpoint.id,
+      owner: 'org-1',
+      status: 'pending',
+      attempt: 0,
+      nextAt: T0.toISOString(),
+      createdAt: T0.toISOString(),
+    });
+    assert.equal((await webhooks.runDue(at(0))).postponed, 1);
+    const waiting = await webhooks.findDelivery('dlv_early');
+    assert.equal(waiting?.status, 'pending');
+    assert.equal(waiting.attempt, 0);
+    assert.equal(waiting.nextAt, iso(5_000));
+    assert.equal(receiver.calls.length, 0);
+    await store.addMessage(
+      {
+        id: 'msg_early',
+        owner: 'org-1',
+        type: 'invoices.invoice-paid',
+        body: '{"type":"invoices.invoice-paid","timestamp":"2026-11-26T09:00:00.000Z","data":{}}',
+        createdAt: T0.toISOString(),
+      },
+      [],
+    );
+    vi.setSystemTime(at(5_000));
+    assert.equal((await webhooks.runDue(at(5_000))).succeeded, 1);
+    assert.equal(receiver.calls.length, 1);
+    assert.equal((await webhooks.findDelivery('dlv_early'))?.status, 'succeeded');
+  });
+
+  test('[webhook-t142] a keyed emit run twice at the same time delivers once to each endpoint', async () => {
+    await endpointFor();
+    await endpointFor(['*']);
+    const [first, second] = await Promise.all([
+      webhooks.emit({ ...paid(), key: 'invoice-paid:1' }),
+      webhooks.emit({ ...paid(), key: 'invoice-paid:1' }),
+    ]);
+    assert.equal(first.messageId, second.messageId);
+    assert.deepEqual([first.outcome, second.outcome].sort(), ['added', 'kept']);
+    assert.equal((await webhooks.runDue(at(0))).succeeded, 2);
+    assert.equal(receiver.calls.length, 2);
+    assert.equal((await webhooks.runDue(at(60_000))).succeeded, 0);
   });
 
   test('[webhook-t45] a success sets the failures of an endpoint back', async () => {
