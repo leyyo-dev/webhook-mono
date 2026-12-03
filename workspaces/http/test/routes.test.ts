@@ -144,6 +144,21 @@ describe('endpoints', () => {
     assert.ok(foreign.body.items.every((e) => e.owner === 'org-2'));
   });
 
+  test('[webhook-t160] a route acts for the owner of the call, never for an owner named in the body', async () => {
+    const answer = (await call('POST', '/endpoints', 'org-1', {
+      owner: 'org-2',
+      url: 'https://hooks.example.com/in',
+      types: ['invoices.*'],
+    })) as Answer<CreatedEndpoint>;
+    // The body's owner is not part of the input; the owner is the one ownerOf gives.
+    assert.equal(answer.status, 201);
+    assert.equal(answer.body.endpoint.owner, 'org-1');
+    const id = answer.body.endpoint.id;
+    assert.equal((await call('GET', `/endpoints/${id}`, 'org-2')).status, 404);
+    const listed = (await call('GET', '/endpoints', 'org-2')) as Answer<List<WebhookEndpoint>>;
+    assert.ok(listed.body.items.every((e) => e.owner === 'org-2'));
+  });
+
   test('[webhook-t84] update changes the URL, the types and clears the description; wrong values are 400', async () => {
     const { endpoint } = await created();
     const updated = (await call('PATCH', `/endpoints/${endpoint.id}`, 'org-1', {

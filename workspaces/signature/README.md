@@ -97,9 +97,9 @@ The checks, in order, each an error of its own (all 401, `UnauthorizedError`):
 - Signatures are compared in constant time. Entries of other versions are skipped; a call that
   carries only those fails.
 - A header given twice counts by its first value.
-- A secret is taken with or without the `whsec_` prefix. No secret, or one that is not base64, is
-  a developer error (`leyyo.webhook.no-secret`, `leyyo.webhook.invalid-secret` with the secret's
-  place in the list, never its value).
+- A secret is taken with or without the `whsec_` prefix. No secret, or one that is not base64, is a
+  developer error (`leyyo.webhook.no-secret`, `leyyo.webhook.invalid-secret` with the secret's place
+  in the list, never its value; webhook-t21).
 - The keys of the developer errors start with `leyyo.webhook.`; the FQNs of the error classes with
   `leyyo.webhook.signature.` (`leyyo.webhook.signature.WebhookSignatureInvalidError`), the
   package's own namespace.
@@ -108,7 +108,7 @@ The checks, in order, each an error of its own (all 401, `UnauthorizedError`):
 
 With an ed25519 key pair the receiver needs no shared secret: the sender keeps `whsk_` and gives
 `whpk_` to everyone, with the id of each endpoint. `v2a` signs the SHA-256 of
-`{endpointId}.{id}.{timestamp}.{body}`; the endpoint id is never sent in the call.
+`{endpointId}.{id}.{timestamp}.{body}`; the endpoint id is never sent in the call (webhook-t99).
 
 ```ts
 const { secretKey, publicKey } = webhookSignature.createKeyPair(); // whsk_..., whpk_...
@@ -157,12 +157,11 @@ const { id, key, keyUntilMs, timestampS } = webhookSchemes.verify({
 - `id` is the sender's name of the message, for logs and support. Only `webhook-id` is signed;
   `X-GitHub-Delivery`, `X-Shopify-Webhook-Id` and `Upstash-Message-Id` are outside the signature,
   so a replay may change them: never drop a repeat by `id`.
-- `key` is what a receiver drops a repeat by: a value the signature fixes. For a scheme keyed by
-  its signature it is the SHA-256 (hex) of the signature as computed here, so writing the same
-  signature another way never gives a new key. A `qstash` token without `jti` is keyed by its
-  signature too. `keyUntilMs` is when the same call stops passing (the signed timestamp of
-  `stripe` and `slack`, the `exp` of `qstash`, plus the tolerance); a receiver need not keep the
-  key longer.
+- `key` is what a receiver drops a repeat by: a value the signature fixes. For a scheme keyed by its
+  signature it is the SHA-256 (hex) of the signature as computed here, so writing the same signature
+  another way never gives a new key (webhook-t150). A `qstash` token without `jti` is keyed by its
+  signature too. `keyUntilMs` is when the same call stops passing (the signed timestamp of `stripe`
+  and `slack`, the `exp` of `qstash`, plus the tolerance); a receiver need not keep the key longer.
 - Each is an HMAC-SHA256 compared in constant time; any of the secrets may match, and any `v1` of
   Stripe's header. The errors are those of "Receiving" (all 401).
 - Stripe and Slack sign a timestamp, checked against `toleranceMs` (5 minutes by default); GitHub

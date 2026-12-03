@@ -194,6 +194,39 @@ describe('the records webhook store', () => {
     assert.equal(new Set(ids).size, 20);
   });
 
+  test("[webhook-t162] the claim and the prune run at the sender's time, never at the entity store's own clock", async () => {
+    // The entity store's clock is an hour ahead: by it, everything would be due and old.
+    const { store } = await memoryStore({}, () => Date.parse(T) + 3_600_000);
+    const claimDue = vi.spyOn(store.deliveries, 'claimDue');
+    const expire = vi.spyOn(store.attempts, 'expire');
+    const clock = vi.spyOn(store.deliveries, 'now');
+    await store.addMessage(messageRecord(), [deliveryRecord('d-1')]);
+    const before = new Date(Date.parse(T) - 60_000);
+    const until = (now: Date) => new Date(now.getTime() + 60_000);
+    assert.deepEqual(
+      await store.claimDue({ now: before, limit: 1, owner: 'p1', until: until(before) }),
+      [],
+    );
+    assert.equal(claimDue.mock.calls[0]?.[0].now, before.getTime());
+    const [claimed] = await store.claimDue({
+      now: new Date(T),
+      limit: 1,
+      owner: 'p1',
+      until: until(new Date(T)),
+    });
+    assert.equal(claimed?.id, 'd-1');
+    await store.finishTry(
+      'd-1',
+      'p1',
+      { status: 'succeeded', attempt: 1, lastStatus: 200, doneAt: T },
+      { deliveryId: 'd-1', endpointId: 'ep-1', attempt: 1, at: T, durationMs: 3, status: 200 },
+    );
+    assert.equal(await store.pruneAttempts(new Date(T)), 0);
+    assert.deepEqual(expire.mock.calls[0]?.[0], { field: 'atMs', now: Date.parse(T) - 1 });
+    assert.equal(await store.pruneAttempts(new Date(Date.parse(T) + 1)), 1);
+    assert.equal(clock.mock.calls.length, 0);
+  });
+
   test('[webhook-t137] writes the message first and hides it until its deliveries are written; a claim in between finds no message', async () => {
     const { store, entity } = await memoryStore();
     const message = messageRecord();

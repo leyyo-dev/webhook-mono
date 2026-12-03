@@ -107,8 +107,8 @@ The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` 
   `failed`), nothing once it succeeded or died; and while it is claimed `claimedBy` (the pod, the
   claim's token) and `claimUntil` (the end of the lease in milliseconds), given back to callers as
   `claimedUntil`. The claim of the record layer takes the due ones whose claim is missing or ran
-  out, the earliest first, atomically: two pods never hold the same delivery at once. A pod that
-  dies leaves its deliveries to be claimed again when the lease (`leaseMs`) runs out.
+  out, the earliest first, atomically: two pods never hold the same delivery at once (webhook-t156).
+  A pod that dies leaves its deliveries to be claimed again when the lease (`leaseMs`) runs out.
 - Times come from the store's clock: the sender's rounds run at `now()` of the store, so the due
   times, the leases and the cutoff of the attempts are compared with one clock on every pod.
 - A message is written before its deliveries, marked `isWriting`, and the mark is cleared once
@@ -125,10 +125,10 @@ The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` 
 - The write of a try changes the delivery first and adds its attempt after; an attempt lost in
   between is only missing from the log.
 - The lists page with the record layer's `find` (`offset`, ordered by `createdAt` and the id, both
-  in the indexes) and take their total from its `count`; `endpointsOf` and `listAttempts` read
-  every page. The claim and the prune pass the sender's time to the layer (`claimDue({ now })`,
-  `expire({ field: 'atMs', now })`), so the store never reads the entity store's collection
-  itself. A write the database stops as a deadlock is run again by the layer.
+  in the indexes) and take their total from its `count`; `endpointsOf` and `listAttempts` read every
+  page. The claim and the prune pass the sender's time to the layer (`claimDue({ now })`,
+  `expire({ field: 'atMs', now })`), so the store never reads the entity store's collection itself
+  (webhook-t162). A write the database stops as a deadlock is run again by the layer.
 
 ## Options
 

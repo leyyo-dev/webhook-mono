@@ -5,6 +5,10 @@ import {
   backgroundWork,
   config,
   type DeveloperError,
+  metricFactory,
+  type MetricBackend,
+  type MetricLabels,
+  type MetricSpec,
   provider,
   scheduledRounds,
   settings,
@@ -24,6 +28,7 @@ import {
   WebhookTypeInvalidError,
   WebhookUrlInvalidError,
   webhookEndpoints,
+  webhookMetrics,
   webhooks,
   type WebhookDeliveryEvent,
   type WebhookEndpointEvent,
@@ -821,5 +826,55 @@ describe('lifecycle', () => {
     assert.notEqual(await testTool.rejectionOf(webhooks.findMessage('msg_1')), undefined);
     assert.equal(await webhooks.findMessage('msg_1'), undefined);
     assert.equal(await webhooks.findDelivery('dlv_1'), undefined);
+  });
+});
+
+describe('metrics', () => {
+  test('[webhook-t159] the metrics never carry the URL or the owner as a label', async () => {
+    metricFactory.$testReset();
+    webhookMetrics.$testReset();
+    const specs: MetricSpec[] = [];
+    const labels: MetricLabels[] = [];
+    const metric = {
+      inc: (l: MetricLabels) => {
+        labels.push(l);
+      },
+      dec: (l: MetricLabels) => {
+        labels.push(l);
+      },
+      observe: (l: MetricLabels) => {
+        labels.push(l);
+      },
+    };
+    const backend: MetricBackend = {
+      createCounter: (spec) => (specs.push(spec), metric),
+      createHistogram: (spec) => (specs.push(spec), metric),
+      createGauge: (spec) => (specs.push(spec), metric),
+    };
+    metricFactory.use(backend);
+    try {
+      await endpointFor();
+      await endpointFor(['*'], 'org-2');
+      receiver.answer = (call) => (call.url.includes('org-1') ? reply(204) : reply(500));
+      await webhooks.emit(paid());
+      await webhooks.emit(paid(2, 'org-2'));
+      assert.equal((await webhooks.runDue(at(0))).succeeded, 1);
+      assert.deepEqual(specs.map((s) => [s.name, s.labelNames]).sort(), [
+        ['webhook_deliveries_total', ['result']],
+        ['webhook_delivery_duration_seconds', []],
+      ]);
+      assert.ok(labels.length >= 4, JSON.stringify(labels));
+      for (const l of labels) {
+        assert.ok(
+          Object.keys(l).every((k) => k === 'result'),
+          JSON.stringify(l),
+        );
+      }
+      const text = JSON.stringify(labels);
+      assert.ok(!text.includes('hooks.example.com') && !text.includes('org-'), text);
+    } finally {
+      metricFactory.$testReset();
+      webhookMetrics.$testReset();
+    }
   });
 });

@@ -90,8 +90,8 @@ await webhookEndpoints.list(orgId, { limit: 20, offset: 0 }); // { items, pagina
   `localhost`, `*.localhost`, `*.local`, `*.internal`, a name without a dot or an IP that is not
   public. `allowHttp` and `allowHosts` of `WebhookSettings` loosen it for development and for
   internal receivers.
-- Reads and lists never show a secret. In the store it is protected by `@leyyo/protect` (purpose
-  `leyyo.webhook.endpoint-secret`).
+- Reads and lists never show a secret (webhook-t51). In the store it is protected by
+  `@leyyo/protect` (purpose `leyyo.webhook.endpoint-secret`).
 
 ## Emitting
 
@@ -105,16 +105,17 @@ const { messageId, deliveries } = await webhooks.emit({
 ```
 
 - A keyed emit run twice, also at the same time on two pods, delivers once: the deliveries of an
-  emit have ids derived from the message and the endpoint, and the second emit adds none. When the
-  first stopped halfway, the second writes the deliveries that are missing.
+  emit have ids derived from the message and the endpoint, and the second emit adds none
+  (webhook-t142, webhook-t140). When the first stopped halfway, the second writes the deliveries
+  that are missing.
 
 - The body is `{ "type", "timestamp", "data" }`; at most `maxBodyBytes` (256 KiB).
 - One delivery is made per endpoint of the owner that takes the type, paused ones too. An endpoint
   created later does not get older messages.
-- `emit` does not join a transaction of the caller. A webhook that must leave with a record's
-  change is emitted from the record's event (the outbox of `@leyyo/entity`) with a `key` that names
-  the change: the outbox delivers at least once, the key makes a repeat add nothing. Use the
-  record's id and its revision (`invoice-paid:${id}:${revision}`); an in-process handler of the
+- `emit` does not join a transaction of the caller. A webhook that must leave with a record's change
+  is emitted from the record's event (the outbox of `@leyyo/entity`) with a `key` that names the
+  change: the outbox delivers at least once, the key makes a repeat add nothing (webhook-t35). Use
+  the record's id and its revision (`invoice-paid:${id}:${revision}`); an in-process handler of the
   outbox gets the topic and the data, no event id, while a broker carries one.
 
 ## Sending
@@ -139,15 +140,15 @@ and `webhook-signature`, `content-type: application/json` and the `user-agent` o
   removed endpoint die.
 - A `Retry-After` is taken as the receiver asked, without jitter, sooner than the schedule too, at
   most twice the wait of the schedule: seconds count from the round, an HTTP date is a time of its
-  own (never before the round).
+  own, never before the round (webhook-t39, webhook-t109).
 - A try that pauses or disables an endpoint stops its next deliveries of the same round: they wait
   or die untried. A call already on its way when that happens finishes.
 - One endpoint gets at most `perEndpoint` (4) calls at a time from a pod.
 - A delivery whose message the store does not give yet is put back (5 s) while it is younger than
   five minutes: a store without transactions (`@leyyo/webhook-records`) writes the message first
   and shows it once its deliveries are written. After that it dies with `message-removed`.
-- Delivery is at least once and not in order: the receiver drops repeats by `webhook-id` and reads
-  `timestamp`, or fetches the current state.
+- Delivery is at least once and not in order (webhook-t38, webhook-t47): the receiver drops repeats
+  by `webhook-id` and reads `timestamp`, or fetches the current state.
 - The attempts of a delivery (status, duration, the first 1 KiB of the answer) are kept for
   `attemptTtlMs` (7 days).
 
@@ -212,7 +213,7 @@ webhooks.hook({
 ```
 
 `webhook_deliveries_total{result}` and `webhook_delivery_duration_seconds`, never the URL or the
-owner as a label.
+owner as a label (webhook-t159).
 
 ## Settings
 

@@ -36,12 +36,11 @@ Stability: stable — follows semantic versioning from 1.0.
 
 # @leyyo/webhook-receiver
 
-Receives webhooks on routes of `@leyyo/server`: `@VerifyWebhook` checks the signature of a call
-over its raw body before anything else reads it, and runs each message once within 24 hours. It
-knows the
-[Standard Webhooks](https://www.standardwebhooks.com) spec (Svix, Resend, Clerk, `@leyyo/webhook`)
-and the schemes of Stripe, GitHub, Slack, Shopify and Upstash QStash, through `webhookSchemes` of
-`@leyyo/webhook-signature`.
+Receives webhooks on routes of `@leyyo/server`: `@VerifyWebhook` checks the signature of a call over
+its raw body before anything else reads it, and runs each message once within 24 hours
+(webhook-t122, webhook-t123). It knows the [Standard Webhooks](https://www.standardwebhooks.com)
+spec (Svix, Resend, Clerk, `@leyyo/webhook`) and the schemes of Stripe, GitHub, Slack, Shopify and
+Upstash QStash, through `webhookSchemes` of `@leyyo/webhook-signature`.
 
 ## Install
 
@@ -73,8 +72,8 @@ class HooksApi {
 ```
 
 - The signature is checked over `HttpRequest.rawBody`, the bytes as they came, before the other
-  checks and the input pipeline: a forged or changed call never reaches the handler. It answers
-  401 with the errors of `@leyyo/webhook-signature`: `WebhookHeaderAbsentError`,
+  checks and the input pipeline: a forged or changed call never reaches the handler (webhook-t121).
+  It answers 401 with the errors of `@leyyo/webhook-signature`: `WebhookHeaderAbsentError`,
   `WebhookTimestampStaleError`, `WebhookSignatureInvalidError`. A call without raw bytes (not over
   HTTP, or multipart) is refused the same way.
 - `secrets` is a list, or a function read on every call, so a secret from config changes without a
@@ -129,11 +128,11 @@ same message (webhook-t144, webhook-t145, webhook-t146, webhook-t150).
 | failed last time | the failed handler freed it: the next try of the sender runs it          |
 
 - It is a dedupe, not a replay guard; handlers must be idempotent. GitHub and Shopify sign the body
-  alone, with no timestamp: the same call passes again once `keepMs` is over, and two deliveries
-  of the same body count as one within it. Stripe and Slack sign a timestamp, so each of their
-  tries is its own key (their handlers dedupe by the event id in the body); a replay within
-  `toleranceMs` runs once. QStash signs a new token on each retry, so a retry after an answer it
-  never got runs again.
+  alone, with no timestamp: the same call passes again once `keepMs` is over, and two deliveries of
+  the same body count as one within it. Stripe and Slack sign a timestamp, so each of their tries is
+  its own key (their handlers dedupe by the event id in the body); a replay within `toleranceMs`
+  runs once (webhook-t161). QStash signs a new token on each retry, so a retry after an answer it
+  never got runs again (webhook-t147).
 - The key is the scheme and the signed value, without the path: the same delivery on two routes
   that share a store runs once (webhook-t148).
 - The memory store (`memoryWebhookIdStore()`) serves one pod and keeps at most 100,000 keys. With

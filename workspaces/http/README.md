@@ -67,7 +67,7 @@ export class HookDeliveriesController extends hooks.deliveries {}
 ```
 
 - `ownerOf` is required: every route acts for the owner it gives (a tenant, an app, a user), never
-  for one named in the body. `undefined` answers 401.
+  for one named in the body (webhook-t89, webhook-t160). `undefined` answers 401.
 - A record of another owner answers 404 (`WebhookRecordNotFoundError`), so its existence does not
   leak.
 - `testType` names the event type of `send-test` (`webhooks.test-sent` by default).
