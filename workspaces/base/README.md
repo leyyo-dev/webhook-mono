@@ -172,8 +172,8 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (!config.isLoaded) {
       config.load({ env });
-      await lifecycle.start();
     }
+    await lifecycle.startOnce();
     await scheduledRounds.run({
       at: new Date(controller.scheduledTime),
       cron: controller.cron,
