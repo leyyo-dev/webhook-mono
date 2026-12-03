@@ -98,5 +98,9 @@ export default defineConfig(
       '@typescript-eslint/no-unsafe-member-access': 'off',
     },
   },
+  {
+    // Every decorator of a class or a member on its own line above it (cli-672).
+    rules: { 'leyyo/decorator-own-line': 'error' },
+  },
   prettier,
 );

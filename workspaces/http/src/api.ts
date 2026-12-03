@@ -32,17 +32,23 @@ import { FQN } from './namespace.ts';
 
 /** An endpoint named in the path. */
 export class EndpointPath {
-  @Path() @Field('leyyo.core.PlainText') endpointId!: string;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  endpointId!: string;
 }
 
 /** A message named in the path. */
 export class MessagePath {
-  @Path() @Field('leyyo.core.PlainText') messageId!: string;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  messageId!: string;
 }
 
 /** A delivery named in the path. */
 export class DeliveryPath {
-  @Path() @Field('leyyo.core.PlainText') deliveryId!: string;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  deliveryId!: string;
 }
 
 /** The endpoints of the owner, a page at a time. */
@@ -50,28 +56,48 @@ export class EndpointListQuery extends PageQuery {}
 
 /** Registers an endpoint; its owner comes from the call. */
 export class CreateEndpointBody implements CreateEndpointRequest {
-  @Body() @Field('leyyo.core.PlainText') url!: string;
-  @Body() @Field('leyyo.core.PlainText[]') types!: string[];
-  @Body() @Field('leyyo.core.PlainText | undefined') description?: string;
+  @Body()
+  @Field('leyyo.core.PlainText')
+  url!: string;
+  @Body()
+  @Field('leyyo.core.PlainText[]')
+  types!: string[];
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  description?: string;
 }
 
 /** Changes an endpoint: a field left out stays, a `null` description is cleared. */
 export class UpdateEndpointBody implements UpdateEndpointRequest {
-  @Path() @Field('leyyo.core.PlainText') endpointId!: string;
-  @Body() @Field('leyyo.core.PlainText | undefined') url?: string;
-  @Body() @Field('leyyo.core.PlainText[] | undefined') types?: string[];
-  @Body() @Field('leyyo.core.PlainText | null | undefined') description?: string | null;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  endpointId!: string;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  url?: string;
+  @Body()
+  @Field('leyyo.core.PlainText[] | undefined')
+  types?: string[];
+  @Body()
+  @Field('leyyo.core.PlainText | null | undefined')
+  description?: string | null;
 }
 
 /** Pauses an endpoint: for `ms`, or until it is resumed without it. */
 export class PauseEndpointBody implements PauseEndpointRequest {
-  @Path() @Field('leyyo.core.PlainText') endpointId!: string;
-  @Body() @Field('leyyo.core.Integer | undefined') ms?: number;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  endpointId!: string;
+  @Body()
+  @Field('leyyo.core.Integer | undefined')
+  ms?: number;
 }
 
 /** The deliveries of an endpoint, the latest first, of one status or all. */
 export class EndpointDeliveriesQuery extends PageQuery {
-  @Path() @Field('leyyo.core.PlainText') endpointId!: string;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  endpointId!: string;
   @Query()
   @Field("'pending' | 'failed' | 'succeeded' | 'dead' | undefined")
   status?: DeliveryStatus;
@@ -79,13 +105,19 @@ export class EndpointDeliveriesQuery extends PageQuery {
 
 /** The deliveries of a message, the latest first. */
 export class MessageDeliveriesQuery extends PageQuery {
-  @Path() @Field('leyyo.core.PlainText') messageId!: string;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  messageId!: string;
 }
 
 /** Sends a message again: to one endpoint, or to every endpoint that takes it. */
 export class ReplayBody implements ReplayRequest {
-  @Path() @Field('leyyo.core.PlainText') messageId!: string;
-  @Body() @Field('leyyo.core.PlainText | undefined') endpointId?: string;
+  @Path()
+  @Field('leyyo.core.PlainText')
+  messageId!: string;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  endpointId?: string;
 }
 
 /**

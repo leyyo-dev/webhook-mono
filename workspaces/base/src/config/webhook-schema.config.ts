@@ -10,5 +10,6 @@ export class WebhookSchemaConfig {
    * (`schemaSteps.isOnStart`), and the deploy step `leyyo run core.schema` makes them (its step
    * `webhook`).
    */
-  @Field('boolean | undefined') onStart?: boolean;
+  @Field('boolean | undefined')
+  onStart?: boolean;
 }

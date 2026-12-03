@@ -12,5 +12,7 @@ import { FQN } from '../namespace.ts';
 @Config(FQN, { prefix: 'WEBHOOK', onDemand: true })
 export class WebhookConfig {
   /** The secret keys, `whsk_` and base64 of 32 bytes each. */
-  @Field('List<leyyo.core.PlainText> | undefined') @Secret() signingKeys?: string[];
+  @Field('List<leyyo.core.PlainText> | undefined')
+  @Secret()
+  signingKeys?: string[];
 }
