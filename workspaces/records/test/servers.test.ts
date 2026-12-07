@@ -3,13 +3,13 @@ import { config } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { DocumentCouchbase } from '@leyyo/document-couchbase';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
-import { entityStores, type EntityStore } from '@leyyo/entity';
-import { CouchbaseEntityStore } from '@leyyo/entity-couchbase';
-import { MongoEntityStore } from '@leyyo/entity-mongodb';
-import { MssqlEntityStore } from '@leyyo/entity-mssql';
-import { MysqlEntityStore } from '@leyyo/entity-mysql';
-import { OracleEntityStore } from '@leyyo/entity-oracle';
-import { PostgresEntityStore } from '@leyyo/entity-postgres';
+import { recordStores, type RecordStore } from '@leyyo/record';
+import { CouchbaseRecordStore } from '@leyyo/record-couchbase';
+import { MongoRecordStore } from '@leyyo/record-mongodb';
+import { MssqlRecordStore } from '@leyyo/record-mssql';
+import { MysqlRecordStore } from '@leyyo/record-mysql';
+import { OracleRecordStore } from '@leyyo/record-oracle';
+import { PostgresRecordStore } from '@leyyo/record-postgres';
 import type { SqlServerOptions } from '@leyyo/sql';
 import { SqlMssql } from '@leyyo/sql-mssql';
 import { SqlMysql } from '@leyyo/sql-mysql';
@@ -23,9 +23,9 @@ import { recordsWebhookStore, type RecordsWebhookStore } from '@leyyo/webhook-re
 // and removes it at the end; each test starts on emptied collections.
 const SERVER_MS = 240_000;
 
-/** The entity store of a run and how to remove its place. */
+/** The record store of a run and how to remove its place. */
 interface ServerTarget {
-  readonly store: EntityStore;
+  readonly store: RecordStore;
   readonly dispose: () => Promise<void>;
 }
 
@@ -49,7 +49,7 @@ async function empty(store: RecordsWebhookStore): Promise<void> {
   }
 }
 
-/** The shared suite on the entity store `create` makes, under `name`. */
+/** The shared suite on the record store `create` makes, under `name`. */
 function serverSuite(name: string, create: (place: string) => Promise<ServerTarget>): void {
   let target: ServerTarget | undefined;
 
@@ -66,7 +66,7 @@ function serverSuite(name: string, create: (place: string) => Promise<ServerTarg
       await target?.dispose();
     } finally {
       await target?.store.close();
-      entityStores.$testReset();
+      recordStores.$testReset();
     }
   }, SERVER_MS);
 
@@ -86,7 +86,7 @@ describe.skipIf(testTool.envOf('SQL_POSTGRES')['host'] === undefined)(
       const database = SqlPostgres.create(`${prefix}-db`).configure(sql('SQL_POSTGRES')).attach();
       await database.connect();
       await database.execute(`CREATE SCHEMA ${place}`);
-      const store = PostgresEntityStore.create(prefix).database(database).schema(place).attach();
+      const store = PostgresRecordStore.create(prefix).database(database).schema(place).attach();
       await store.connect();
       return {
         store,
@@ -108,7 +108,7 @@ describe.skipIf(testTool.envOf('SQL_MYSQL')['host'] === undefined)(
       const database = SqlMysql.create(`${prefix}-db`).configure(sql('SQL_MYSQL')).attach();
       await database.connect();
       await database.execute(`CREATE SCHEMA ${place}`);
-      const store = MysqlEntityStore.create(prefix).database(database).schema(place).attach();
+      const store = MysqlRecordStore.create(prefix).database(database).schema(place).attach();
       await store.connect();
       return {
         store,
@@ -133,7 +133,7 @@ describe.skipIf(testTool.envOf('SQL_MSSQL')['host'] === undefined)(
         .attach();
       await database.connect();
       await database.execute(`CREATE SCHEMA ${place}`);
-      const store = MssqlEntityStore.create(prefix).database(database).schema(place).attach();
+      const store = MssqlRecordStore.create(prefix).database(database).schema(place).attach();
       await store.connect();
       return {
         store,
@@ -163,7 +163,7 @@ describe.skipIf(testTool.envOf('SQL_ORACLE')['host'] === undefined)(
       await database.connect();
       await database.execute(`CREATE USER "${place}" NO AUTHENTICATION`);
       await database.execute(`ALTER USER "${place}" QUOTA UNLIMITED ON USERS`);
-      const store = OracleEntityStore.create(prefix).database(database).schema(place).attach();
+      const store = OracleRecordStore.create(prefix).database(database).schema(place).attach();
       await store.connect();
       return {
         store,
@@ -190,7 +190,7 @@ describe.skipIf(mongo['url'] === undefined)(
         })
         .attach();
       await document.connect();
-      const store = MongoEntityStore.create(prefix).store(document).attach();
+      const store = MongoRecordStore.create(prefix).store(document).attach();
       await store.connect();
       return {
         store,
@@ -222,7 +222,7 @@ describe.skipIf(couchbase['url'] === undefined)(
       await document.connect();
       const manager = document.connected.bucket.collections();
       await manager.createScope(place);
-      const store = CouchbaseEntityStore.create(prefix).store(document).attach();
+      const store = CouchbaseRecordStore.create(prefix).store(document).attach();
       await store.connect();
       return {
         store,

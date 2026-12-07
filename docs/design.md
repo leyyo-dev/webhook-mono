@@ -36,15 +36,15 @@ Why not leyyo's hooks: they are pulled by a leyyo application and carry metadata
 | `workspaces/receiver`  | `@leyyo/webhook-receiver`  | `@VerifyWebhook` on routes of `@leyyo/server`: the signature over the raw body before anything else, a message run once (section 9)                               |
 | `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver under `/testing`                                           |
 | `workspaces/testing`   | `@leyyo/webhook-testing`   | `webhookStoreSuite`, the shared store tests on Vitest; a dev dependency of tests only                                                                             |
-| `workspaces/records`   | `@leyyo/webhook-records`   | the store on the system records of `@leyyo/entity-records`, any entity store (section 13)                                                                         |
+| `workspaces/records`   | `@leyyo/webhook-records`   | the store on the system records of `@leyyo/record`, any record store (section 13)                                                                                 |
 | `workspaces/http`      | `@leyyo/webhook-http`      | the management routes as a contract of `@leyyo/common-http` (section 10)                                                                                          |
 | `workspaces/types`     | `@leyyo/webhook-types`     | with `webhook-http` only: the shapes of its answers, for front ends (`mon.2.1`)                                                                                   |
 
 - All are `x-be-component` (`web.1.6`: no front end runs this code). `webhook-signature` is a light
   workspace of its own (`mon.3.11`): receivers (leyyo/server-mono, leyyo/payment-mono,
   leyyo/sms-mono) need it without the sender, its store and its runner. The base depends on it.
-- The store builds on the record layer of `@leyyo/entity-records` (entity-681), never on a driver,
-  and takes the entity store the application attached, by name (`g:prv.6.3`):
+- The store builds on the record layer of `@leyyo/record` (entity-681), never on a driver,
+  and takes the record store the application attached, by name (`g:prv.6.3`):
   `recordsWebhookStore({ store: 'main' })`.
   No store on a cache: a lost delivery is an event the receiver never hears of (`g:cas.1.3`).
 - No `webhook-contracts` until two backend workspaces share runtime code (`mon.2.2.5` does not apply,
@@ -303,7 +303,7 @@ emits with `endpointIds` of `webhooks.emit`, added for it. The screens are not l
 
 `@leyyo/webhook-records` keeps the four kinds of records in the namespace `webhook` of the record
 layer (`leyyo_webhook_endpoints`, `_messages`, `_deliveries`, `_attempts`; the prefix is
-`LEYYO_TABLE_PREFIX`), on any entity store: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB,
+`LEYYO_TABLE_PREFIX`), on any record store: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB,
 Couchbase, Cosmos DB, Firestore, DynamoDB. Its README maps each method of the contract.
 
 - **Claims.** A delivery carries `dueAt` (its `nextAt` in milliseconds) only while it is `pending`
@@ -334,7 +334,7 @@ LOCKED` where native, else by revision) needs no other condition; the pod is the
   `count` (entity-711 of leyyo/common-mono gave the layer both, 2026-12-02), ordered by
   `createdAt` and the id, which the indexes of the lists end with; the claim and the prune pass the
   sender's time to the layer (`claimDue({ now })`, `expire({ field: 'atMs', now })`), so no call
-  reads the entity store's collection itself.
+  reads the record store's collection itself.
 - **The old stores.** `@leyyo/webhook-sql` (0.1.0 to 0.1.5) and `@leyyo/webhook-document` (0.1.0
   to 0.1.9) were on Verdaccio only, never on npmjs, and no other repository depended on them, so
   they were deleted rather than deprecated. Their tables (`webhook_*`, or a prefix of the

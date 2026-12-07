@@ -12,8 +12,8 @@ import {
   testResets,
 } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { entityStores, type EntityStore } from '@leyyo/entity';
-import { MemoryEntityStore } from '@leyyo/entity/testing';
+import { recordStores, type RecordStore } from '@leyyo/record';
+import { MemoryRecordStore } from '@leyyo/record/testing';
 import { MemoryHttpClientProvider } from '@leyyo/http/testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
 import { MemoryKeyStore } from '@leyyo/protect/testing';
@@ -37,21 +37,21 @@ let count = 0;
 
 const T = '2026-11-26T09:00:00.000Z';
 
-/** A connected memory entity store of its own, on `clock` when given. */
-async function memoryEntityStore(clock?: () => number): Promise<EntityStore> {
+/** A connected memory record store of its own, on `clock` when given. */
+async function memoryRecordStore(clock?: () => number): Promise<RecordStore> {
   count++;
-  const setup = MemoryEntityStore.create(`webhook-${String(count)}`);
+  const setup = MemoryRecordStore.create(`webhook-${String(count)}`);
   const entity = (clock === undefined ? setup : setup.clock(clock)).attach();
   await entity.connect();
   return entity;
 }
 
-/** A records store, its schema made and opened, on a new memory entity store. */
+/** A records store, its schema made and opened, on a new memory record store. */
 async function memoryStore(
   options: RecordsWebhookStoreOptions = {},
   clock?: () => number,
-): Promise<{ readonly store: RecordsWebhookStore; readonly entity: EntityStore }> {
-  const entity = await memoryEntityStore(clock);
+): Promise<{ readonly store: RecordsWebhookStore; readonly entity: RecordStore }> {
+  const entity = await memoryRecordStore(clock);
   const store = recordsWebhookStore({ store: entity.name, ...options });
   await store.applySchema();
   await store.open();
@@ -78,7 +78,7 @@ const deliveryRecord = (id: string, endpointId = 'ep-1') => ({
 });
 
 /** The prototype of the memory store's collections, to put a step between two writes. */
-const collectionProto = (entity: EntityStore) =>
+const collectionProto = (entity: RecordStore) =>
   Object.getPrototypeOf(entity.collection('leyyo_webhook_messages')) as {
     insert: (this: { readonly name: string }, key: string, value: unknown) => Promise<unknown>;
   };
@@ -90,9 +90,9 @@ beforeAll(() => {
   }
 });
 
-describe('on the memory entity store', () => {
+describe('on the memory record store', () => {
   beforeEach(() => {
-    entityStores.$testReset();
+    recordStores.$testReset();
   });
 
   webhookStoreSuite('records on memory', async () => (await memoryStore()).store);
@@ -100,7 +100,7 @@ describe('on the memory entity store', () => {
 
 describe('the records webhook store', () => {
   beforeEach(() => {
-    entityStores.$testReset();
+    recordStores.$testReset();
   });
 
   test('[webhook-t153] keeps four collections in the namespace webhook and plans them with their indexes', async () => {
@@ -128,22 +128,22 @@ describe('the records webhook store', () => {
     await store.applySchema();
   });
 
-  test('[webhook-t154] opening it without the entity store, or on a store without claims, a clock or expiry, is a developer error', async () => {
+  test('[webhook-t154] opening it without the record store, or on a store without claims, a clock or expiry, is a developer error', async () => {
     assert.equal(
       await testTool.rejectionCodeOf(recordsWebhookStore({ store: 'missing' }).open()),
-      'leyyo.entity.store.not-found',
+      'leyyo.record.store.not-found',
     );
     for (const capabilities of [
       { claimDue: 'none', expire: 'fallback', clock: 'native' },
       { claimDue: 'fallback', expire: 'fallback', clock: 'none' },
       { claimDue: 'fallback', expire: 'none', clock: 'native' },
     ]) {
-      const entity = await memoryEntityStore();
+      const entity = await memoryRecordStore();
       // A store that lacks one, as ClickHouse lacks all three.
       Object.defineProperty(entity, 'recordCapabilities', { get: () => capabilities });
       assert.equal(
         await testTool.rejectionCodeOf(recordsWebhookStore({ store: entity.name }).open()),
-        'leyyo.entity.store.no-capability',
+        'leyyo.record.store.no-capability',
       );
     }
   });
@@ -194,8 +194,8 @@ describe('the records webhook store', () => {
     assert.equal(new Set(ids).size, 20);
   });
 
-  test("[webhook-t162] the claim and the prune run at the sender's time, never at the entity store's own clock", async () => {
-    // The entity store's clock is an hour ahead: by it, everything would be due and old.
+  test("[webhook-t162] the claim and the prune run at the sender's time, never at the record store's own clock", async () => {
+    // The record store's clock is an hour ahead: by it, everything would be due and old.
     const { store } = await memoryStore({}, () => Date.parse(T) + 3_600_000);
     const claimDue = vi.spyOn(store.deliveries, 'claimDue');
     const expire = vi.spyOn(store.attempts, 'expire');
@@ -295,10 +295,10 @@ describe('the records webhook store', () => {
   });
 
   test('[webhook-t158] WEBHOOK_SCHEMA_ON_START false keeps open from making the collections in development and test; unset falls back to SCHEMA_ON_START', async () => {
-    const entity = MemoryEntityStore.create('webhook-strict').strictSchema(true).attach();
+    const entity = MemoryRecordStore.create('webhook-strict').strictSchema(true).attach();
     await entity.connect();
     const store = recordsWebhookStore({ store: 'webhook-strict' });
-    const missing = 'leyyo.entity.records.missing-collection';
+    const missing = 'leyyo.record.missing-collection';
     try {
       // A test run makes the schema at start by default; the package's own false wins.
       config.$testSet(SchemaConfig, {});
@@ -322,13 +322,13 @@ describe('the records webhook store', () => {
 describe('the sender on the records store', () => {
   const T0 = new Date(T);
   let receiver: MemoryWebhookReceiver;
-  let entity: EntityStore;
+  let entity: RecordStore;
   let storeClock: number;
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(T0);
-    entityStores.$testReset();
+    recordStores.$testReset();
     config.$testReset();
     config.load({
       sources: [testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64') })],
@@ -355,7 +355,7 @@ describe('the sender on the records store', () => {
     settings.$testReset();
     provider.$testClear('http-client');
     config.$testReset();
-    entityStores.$testReset();
+    recordStores.$testReset();
   });
 
   const endpoint = (types: readonly string[]) =>

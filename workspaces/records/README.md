@@ -35,20 +35,20 @@ Stability: experimental, no stability promise yet.
 
 # @leyyo/webhook-records
 
-The store of `@leyyo/webhook` on the system records of `@leyyo/entity-records`: endpoints,
-messages, deliveries and attempts in four collections of one entity store, so webhooks run on every
-database the entity stores run on (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Couchbase,
+The store of `@leyyo/webhook` on the system records of `@leyyo/record`: endpoints,
+messages, deliveries and attempts in four collections of one record store, so webhooks run on every
+database the record stores run on (PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Couchbase,
 Cosmos DB, Firestore, DynamoDB) without a driver of their own.
 
 ```bash
-npm install @leyyo/webhook @leyyo/webhook-records @leyyo/entity @leyyo/entity-records
+npm install @leyyo/webhook @leyyo/webhook-records @leyyo/record
 ```
 
 ```ts
 import { webhooks } from '@leyyo/webhook';
 import { recordsWebhookStore } from '@leyyo/webhook-records';
 
-webhooks.use(recordsWebhookStore({ store: 'main' })); // the entity store, by name
+webhooks.use(recordsWebhookStore({ store: 'main' })); // the record store, by name
 ```
 
 ## Schema
@@ -57,7 +57,7 @@ The four collections and their indexes are in two schema steps of `@leyyo/core`,
 twice is harmless (`ensure()` leaves what exists):
 
 - **`records.webhook.{store}`** (`records.webhook.main` for the store `main`), which
-  `RecordCollection.define` of `@leyyo/entity-records` registers when the store is made;
+  `RecordCollection.define` of `@leyyo/record` registers when the store is made;
 - **`webhook`**, the step of `@leyyo/webhook`: `store.applySchema()`.
 
 Deploy with plain `leyyo run core.schema` (a deploy Job or an init container): it runs every step,
@@ -71,7 +71,7 @@ application gets ready):
   collections before its check; `WEBHOOK_SCHEMA_ON_START=false` keeps both from making them
   (webhook-t158).
 - **In staging and production** `open()` checks that the collections and their indexes exist and
-  stops the start with the developer error `leyyo.entity.records.missing-collection` until the
+  stops the start with the developer error `leyyo.record.missing-collection` until the
   schema step has run, instead of failing at the first delivery.
 
 `store.applySchema()` makes them at once, for a script of your own.
@@ -79,7 +79,7 @@ application gets ready):
 ## What it keeps
 
 The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` of
-`@leyyo/entity-records`, `leyyo_` by default.
+`@leyyo/record`, `leyyo_` by default.
 
 | Collection                 | Key                           | Indexes                                                                               |
 | -------------------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
@@ -90,7 +90,7 @@ The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` 
 
 | `WebhookStore`                    | On the records                                                                                                                                                         |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `open()`                          | `start()` of each collection: finds the entity store; checks the clock, `claimDue` and `expire`; makes the collections in development and test; checks that they exist |
+| `open()`                          | `start()` of each collection: finds the record store; checks the clock, `claimDue` and `expire`; makes the collections in development and test; checks that they exist |
 | `now()`                           | `now()` of the record layer, the store's clock; the sender's rounds take their time from it                                                                            |
 | `addEndpoint`, `addDelivery`      | `insertIfAbsent` of the record; a taken id is a `RecordConflictError`                                                                                                  |
 | `updateEndpoint`, `postpone`      | `update` at the revision read; a write that lost a race reads again (five times at most)                                                                               |
@@ -127,23 +127,23 @@ The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` 
 - The lists page with the record layer's `find` (`offset`, ordered by `createdAt` and the id, both
   in the indexes) and take their total from its `count`; `endpointsOf` and `listAttempts` read every
   page. The claim and the prune pass the sender's time to the layer (`claimDue({ now })`,
-  `expire({ field: 'atMs', now })`), so the store never reads the entity store's collection itself
+  `expire({ field: 'atMs', now })`), so the store never reads the record store's collection itself
   (webhook-t162). A write the database stops as a deadlock is run again by the layer.
 
 ## Options
 
 | Option           | Default | What                                                                                   |
 | ---------------- | ------- | -------------------------------------------------------------------------------------- |
-| `store`          | `main`  | the entity store the records live in, by name; the store's `name` is `records:{store}` |
+| `store`          | `main`  | the record store the records live in, by name; the store's `name` is `records:{store}` |
 | `clockRefreshMs` | `10000` | how long the offset to the store's clock is used; `0` reads it every time              |
 
-Developer errors are those of `@leyyo/entity-records` and `@leyyo/entity`:
-`leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability` (ClickHouse has no claims,
-expiry or clock), `leyyo.entity.records.invalid-name`.
+Developer errors are those of `@leyyo/record`:
+`leyyo.record.store.not-found`, `leyyo.record.store.no-capability` (ClickHouse has no claims,
+expiry or clock), `leyyo.record.invalid-name`.
 
 ## Tests
 
-`webhookStoreSuite` of `@leyyo/webhook-testing` runs on the memory entity store always, and on
+`webhookStoreSuite` of `@leyyo/webhook-testing` runs on the memory record store always, and on
 PostgreSQL, MySQL, SQL Server, Oracle, MongoDB and Couchbase when their keys are set, each run in a schema, database or
 scope of its own: the containers `ly-postgres` (PostgreSQL 16), `ly-mysql` (MySQL 8.4), `ly-mssql` (SQL Server
 2025), `ly-oracle` (Oracle Database 23ai Free), `ly-mongo` (MongoDB 8) and `ly-couchbase`

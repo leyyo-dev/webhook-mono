@@ -43,7 +43,7 @@ npm install @leyyo/webhook @leyyo/webhook-signature @leyyo/core @leyyo/http @ley
 
 All are peer dependencies. The application attaches:
 
-- a store: `@leyyo/webhook-records`, on any entity store of `@leyyo/entity` (a memory store for
+- a store: `@leyyo/webhook-records`, on any record store of `@leyyo/entity` (a memory store for
   tests is in `@leyyo/webhook/testing`);
 - an HTTP client provider that guards addresses: undici, axios, got or superagent of
   `@leyyo/http-*` (fetch and ky cannot, and the start refuses them);

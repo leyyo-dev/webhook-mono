@@ -1,11 +1,13 @@
 import { config, logger } from '@leyyo/core';
-import type { StoreCondition, StoreOrder, StoreValue } from '@leyyo/entity';
 import {
   RECORD_MAX_LIMIT,
   RecordCollection,
   RecordConflictError,
+  type StoreCondition,
+  type StoreOrder,
+  type StoreValue,
   type SystemRecord,
-} from '@leyyo/entity-records';
+} from '@leyyo/record';
 import {
   WebhookSchemaConfig,
   type ClaimDueOptions,
@@ -26,7 +28,7 @@ export const WEBHOOK_RECORDS_NAMESPACE = 'webhook';
 
 /** Options of `recordsWebhookStore`. */
 export interface RecordsWebhookStoreOptions {
-  /** The entity store the records live in, by name; `main` when left out. */
+  /** The record store the records live in, by name; `main` when left out. */
   readonly store?: string;
   /**
    * How long the offset to the store's clock is used before it is read again, in milliseconds
@@ -36,9 +38,9 @@ export interface RecordsWebhookStoreOptions {
 }
 
 /**
- * The store of webhooks on the system records of `@leyyo/entity-records`: the collections
+ * The store of webhooks on the system records of `@leyyo/record`: the collections
  * `webhook.endpoints`, `webhook.messages`, `webhook.deliveries` and `webhook.attempts`
- * (`leyyo_webhook_*`) on any entity store.
+ * (`leyyo_webhook_*`) on any record store.
  */
 export interface RecordsWebhookStore extends WebhookStore {
   /** The collection of the endpoints, one record per endpoint id. */
@@ -171,12 +173,12 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
   }
 
   /**
-   * Finds the entity store and checks that it gives the clock, `claimDue` (the deliveries) and
+   * Finds the record store and checks that it gives the clock, `claimDue` (the deliveries) and
    * `expire` (the attempts). `start()` of each collection makes it where `WEBHOOK_SCHEMA_ON_START`,
    * else `SCHEMA_ON_START`, says so (development and test) and checks that it and its indexes
    * exist, so in staging and production the start stops until `leyyo run core.schema` made them.
-   * @throws {DeveloperError} `leyyo.entity.records.missing-collection`,
-   * `leyyo.entity.store.not-found`, `leyyo.entity.store.no-capability`.
+   * @throws {DeveloperError} `leyyo.record.missing-collection`,
+   * `leyyo.record.store.not-found`, `leyyo.record.store.no-capability`.
    */
   async open(): Promise<void> {
     for (const records of this._all()) {
@@ -540,11 +542,11 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
 }
 
 /**
- * A new store of webhooks on the system records of an entity store:
+ * A new store of webhooks on the system records of a record store:
  * `webhooks.use(recordsWebhookStore({ store: 'main' }))`. The schema steps `webhook` and
  * `records.webhook.{store}` of `@leyyo/core` make its collections (`leyyo run core.schema`); in
  * development and test the start does (`schemaSteps.isOnStart`).
- * @throws {DeveloperError} `leyyo.entity.records.invalid-name` for a configured table prefix that
+ * @throws {DeveloperError} `leyyo.record.invalid-name` for a configured table prefix that
  * makes a name too long (at the first use).
  */
 export function recordsWebhookStore(options: RecordsWebhookStoreOptions = {}): RecordsWebhookStore {

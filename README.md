@@ -37,7 +37,7 @@ Workspaces (each versions on its own):
   of tests only (`x-be-component`).
 
 - `workspaces/records`: `@leyyo/webhook-records`, the store on the system records of
-  `@leyyo/entity-records`, on any entity store (`x-be-component`).
+  `@leyyo/record`, on any record store (`x-be-component`).
 - `workspaces/http`: `@leyyo/webhook-http`, the management routes as a contract of
   `@leyyo/common-http` (`x-be-component`).
 

@@ -97,7 +97,7 @@ export interface DeliveryFilter {
 
 /**
  * Where endpoints, messages, deliveries and attempts are kept. The application attaches one
- * (`@leyyo/webhook-records`, on any entity store); a memory store for tests is in
+ * (`@leyyo/webhook-records`, on any record store); a memory store for tests is in
  * `@leyyo/webhook/testing`. A method that changes a record is atomic for it, also across pods: of
  * two pods that claim a delivery at the same time, one gets it.
  */
