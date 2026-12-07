@@ -78,7 +78,7 @@ application gets ready):
 
 ## What it keeps
 
-The namespace `webhook` of the record layer; the prefix is `LEYYO_TABLE_PREFIX` of
+The namespace `webhook` of the record layer; the prefix is `RECORD_TABLE_PREFIX` of
 `@leyyo/record`, `leyyo_` by default.
 
 | Collection                 | Key                           | Indexes                                                                               |

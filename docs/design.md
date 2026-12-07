@@ -303,7 +303,7 @@ emits with `endpointIds` of `webhooks.emit`, added for it. The screens are not l
 
 `@leyyo/webhook-records` keeps the four kinds of records in the namespace `webhook` of the record
 layer (`leyyo_webhook_endpoints`, `_messages`, `_deliveries`, `_attempts`; the prefix is
-`LEYYO_TABLE_PREFIX`), on any record store: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB,
+`RECORD_TABLE_PREFIX`), on any record store: PostgreSQL, MySQL, SQL Server, Oracle, MongoDB,
 Couchbase, Cosmos DB, Firestore, DynamoDB. Its README maps each method of the contract.
 
 - **Claims.** A delivery carries `dueAt` (its `nextAt` in milliseconds) only while it is `pending`
