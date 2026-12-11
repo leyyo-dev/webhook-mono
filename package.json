@@ -28,6 +28,7 @@
     "workspaces/base",
     "workspaces/testing",
     "workspaces/records",
+    "workspaces/receiver-records",
     "workspaces/http"
   ],
   "engines": {

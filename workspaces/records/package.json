@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-records",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "The store of @leyyo/webhook on the system records of @leyyo/record: endpoints, messages, deliveries and attempts in four collections of any record store, claimed with a lease",
   "keywords": [
     "leyyo",
@@ -57,17 +57,17 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.144",
+    "@leyyo/core": "^2.0.185",
     "@leyyo/record": "^0.1.1",
     "@leyyo/webhook": "^0.1.9"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.144",
-    "@leyyo/document": "^2.0.31",
+    "@leyyo/core": "^2.0.185",
+    "@leyyo/document": "^2.0.37",
     "@leyyo/document-couchbase": "^2.0.15",
     "@leyyo/document-mongodb": "^2.0.17",
-    "@leyyo/http": "^2.0.29",
-    "@leyyo/protect": "^2.0.11",
+    "@leyyo/http": "^2.0.52",
+    "@leyyo/protect": "^2.0.20",
     "@leyyo/record": "^0.1.1",
     "@leyyo/record-couchbase": "^0.1.0",
     "@leyyo/record-mongodb": "^0.1.0",
@@ -75,11 +75,11 @@
     "@leyyo/record-mysql": "^0.1.0",
     "@leyyo/record-oracle": "^0.1.0",
     "@leyyo/record-postgres": "^0.1.0",
-    "@leyyo/sql": "^2.0.33",
+    "@leyyo/sql": "^2.0.41",
     "@leyyo/sql-mssql": "^2.0.22",
     "@leyyo/sql-mysql": "^2.0.20",
     "@leyyo/sql-oracle": "^2.0.24",
-    "@leyyo/sql-postgres": "^2.0.23",
+    "@leyyo/sql-postgres": "^2.0.33",
     "@leyyo/test": "^2.0.32",
     "@leyyo/webhook": "*",
     "@leyyo/webhook-testing": "*"

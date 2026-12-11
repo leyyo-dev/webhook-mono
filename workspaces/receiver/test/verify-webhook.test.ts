@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { afterAll, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { createHash, createHmac } from 'node:crypto';
 import { BaseError, config, Input, Output, provider, type DeveloperError } from '@leyyo/core';
@@ -7,7 +7,12 @@ import { HttpApi, Post, Status } from '@leyyo/common-http';
 import { Controller, httpServer } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
 import { webhookSignature } from '@leyyo/webhook-signature';
-import { memoryWebhookIdStore, VerifyWebhook, type WebhookIdStore } from '@leyyo/webhook-receiver';
+import {
+  memoryWebhookIdStore,
+  VerifyWebhook,
+  webhookReceivers,
+  type WebhookIdStore,
+} from '@leyyo/webhook-receiver';
 
 const SECRET = webhookSignature.createSecret();
 const GITHUB_SECRET = 'gh-secret';
@@ -21,6 +26,7 @@ const completed: { key: string; keepMs: number }[] = [];
 const memory = memoryWebhookIdStore();
 /** A memory store that writes down what it completes. */
 const qstashIds: WebhookIdStore = {
+  name: 'qstash-recording',
   claim: (key, ttlMs) => memory.claim(key, ttlMs),
   complete: (key, keepMs) => {
     completed.push({ key, keepMs });
@@ -61,7 +67,7 @@ let shouldFail = true;
 @HttpApi('/hooks')
 class HooksApi {
   @Post('/standard')
-  @VerifyWebhook({ secrets: () => [SECRET], ids })
+  @VerifyWebhook({ secrets: () => [SECRET] })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -91,7 +97,7 @@ class HooksApi {
   }
 
   @Post('/standard-copy')
-  @VerifyWebhook({ secrets: [SECRET], ids })
+  @VerifyWebhook({ secrets: [SECRET] })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -101,7 +107,7 @@ class HooksApi {
   }
 
   @Post('/github-once')
-  @VerifyWebhook({ scheme: 'github', secrets: [GITHUB_SECRET], ids })
+  @VerifyWebhook({ scheme: 'github', secrets: [GITHUB_SECRET] })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -111,7 +117,7 @@ class HooksApi {
   }
 
   @Post('/shopify')
-  @VerifyWebhook({ scheme: 'shopify', secrets: [SHOPIFY_SECRET], ids })
+  @VerifyWebhook({ scheme: 'shopify', secrets: [SHOPIFY_SECRET] })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -121,7 +127,7 @@ class HooksApi {
   }
 
   @Post('/qstash-once')
-  @VerifyWebhook({ scheme: 'qstash', secrets: [QSTASH_KEY], url: QSTASH_URL, ids: qstashIds })
+  @VerifyWebhook({ scheme: 'qstash', secrets: [QSTASH_KEY], url: QSTASH_URL, ids: 'qstash' })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -131,7 +137,7 @@ class HooksApi {
   }
 
   @Post('/slow')
-  @VerifyWebhook({ secrets: [SECRET], ids })
+  @VerifyWebhook({ secrets: [SECRET] })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -143,7 +149,7 @@ class HooksApi {
   }
 
   @Post('/flaky')
-  @VerifyWebhook({ secrets: [SECRET], ids })
+  @VerifyWebhook({ secrets: [SECRET] })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -224,6 +230,8 @@ const qstashSigned = (
 
 beforeAll(async () => {
   config.load({ sources: [testTool.source({})] });
+  webhookReceivers.attach('main', ids);
+  webhookReceivers.attach('qstash', qstashIds);
   const server = NodeHttpProvider.create().http({ port: 0, host: '127.0.0.1' }).attach();
   httpServer.mount({ controllers: [HooksController] });
   const address = await server.listen();
@@ -235,6 +243,7 @@ afterAll(async () => {
   httpServer.$testReset();
   provider.$testClear('http-server');
   config.$testReset();
+  webhookReceivers.$testReset();
 });
 
 describe('@VerifyWebhook', () => {
@@ -421,5 +430,75 @@ describe('the run-once key is signed', () => {
     assert.ok(entry !== undefined, JSON.stringify(completed));
     // exp plus the tolerance (5 minutes) from now: at most 6 minutes, far below 24 hours.
     assert.ok(entry.keepMs > 0 && entry.keepMs <= 360_000, String(entry.keepMs));
+  });
+});
+
+describe('the stores of webhook ids', () => {
+  /** Forgets the stores for a test and puts the ones of the routes back after it. */
+  const fresh = (): void => {
+    webhookReceivers.$testReset();
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      webhookReceivers.$testReset();
+      webhookReceivers.attach('main', ids);
+      webhookReceivers.attach('qstash', qstashIds);
+    });
+  };
+
+  test('[webhook-t169] stores are kept by name: a taken, an invalid or an unknown name and an ids option that is no name are developer errors', () => {
+    fresh();
+    const store = memoryWebhookIdStore();
+    assert.equal(webhookReceivers.attach('payments', store), store);
+    assert.equal(webhookReceivers.get('payments'), store);
+    const codeOf = (run: () => unknown): string | undefined =>
+      (testTool.errorOf(run) as DeveloperError | undefined)?.code;
+    assert.equal(
+      codeOf(() => webhookReceivers.attach('payments', memoryWebhookIdStore())),
+      'leyyo.webhook.receiver.name-taken',
+    );
+    assert.equal(
+      codeOf(() => webhookReceivers.attach('Payments', memoryWebhookIdStore())),
+      'leyyo.webhook.receiver.invalid-name',
+    );
+    assert.equal(
+      codeOf(() => webhookReceivers.get('billing')),
+      'leyyo.webhook.receiver.unknown',
+    );
+    assert.equal(
+      codeOf(() => VerifyWebhook({ secrets: ['s'], ids: store as unknown as string })),
+      'leyyo.webhook.receiver.invalid-ids',
+    );
+    assert.equal(webhookReceivers.find(), undefined);
+    assert.equal(
+      webhookReceivers.get().name,
+      'memory',
+      'a memory main is made when none is attached',
+    );
+  });
+
+  test('[webhook-t170] the start checks the names the routes use, and refuses a memory store outside development and test without a reason', async () => {
+    fresh();
+    // The routes of this file use main and qstash: qstash is unknown now.
+    assert.equal(
+      await testTool.rejectionCodeOf(webhookReceivers.open()),
+      'leyyo.webhook.receiver.unknown',
+    );
+    webhookReceivers.$testReset();
+    webhookReceivers.attach('qstash', qstashIds);
+    await webhookReceivers.open();
+    assert.equal(webhookReceivers.get().name, 'memory');
+    webhookReceivers.$testReset();
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    webhookReceivers.attach('qstash', qstashIds);
+    assert.equal(
+      await testTool.rejectionCodeOf(webhookReceivers.open()),
+      'leyyo.webhook.receiver.memory-refused',
+    );
+    assert.equal(webhookReceivers.find(), undefined, 'a refused main is not kept');
+    webhookReceivers.$testReset();
+    webhookReceivers.attach('qstash', qstashIds);
+    webhookReceivers.attachMemory('main', { memory: { reason: 'one pod' } });
+    await webhookReceivers.open();
+    await webhookReceivers.stop();
   });
 });

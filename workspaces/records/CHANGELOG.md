@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10 (2026-12-11)
+
+webhook: WebhookRecords, receiver records, types without core
+
 ## 0.1.9 (2026-12-07)
 
 Docs: RECORD_TABLE_PREFIX, the new name of the record table prefix

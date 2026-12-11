@@ -5,11 +5,10 @@ import { config, provider, settings, type DeveloperError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { MemoryHttpClientProvider } from '@leyyo/http/testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
-import { MemoryKeyStore } from '@leyyo/protect/testing';
 import { Controller, HTTP_REQUEST, httpServer } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
 import { webhooks, WebhookSettings } from '@leyyo/webhook';
-import { memoryWebhookReceiver, memoryWebhookStore } from '@leyyo/webhook/testing';
+import { memoryWebhookReceiver } from '@leyyo/webhook/testing';
 import { WebhookControllers } from '@leyyo/webhook-http';
 import type {
   CreatedEndpoint,
@@ -79,9 +78,9 @@ beforeAll(async () => {
   config.load({
     sources: [testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64') })],
   });
-  dataProtection.configure({ store: new MemoryKeyStore() });
+  dataProtection.attachMemory();
   await keyRing.refresh();
-  webhooks.use(memoryWebhookStore());
+  webhooks.attachMemory();
   MemoryHttpClientProvider.create().client({ timeoutMs: 1000 }).handle(receiver.handle).attach();
   const server = NodeHttpProvider.create()
     .http({ port: 0, host: '127.0.0.1', contextPath: 'billing' })

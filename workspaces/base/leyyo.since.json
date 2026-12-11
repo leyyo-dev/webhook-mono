@@ -10,6 +10,8 @@
   "leyyo.webhook.WebhookBodyTooLargeError": "2.0.0",
   "leyyo.webhook.WebhookConfig": "2.0.0",
   "leyyo.webhook.WebhookConfig.signingKeys": "2.0.0",
+  "leyyo.webhook.WebhookMemoryConfig": "2.0.0",
+  "leyyo.webhook.WebhookMemoryConfig.reason": "2.0.0",
   "leyyo.webhook.WebhookRecordNotFoundError": "2.0.0",
   "leyyo.webhook.WebhookSchemaConfig": "2.0.0",
   "leyyo.webhook.WebhookSchemaConfig.onStart": "2.0.0",

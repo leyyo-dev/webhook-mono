@@ -19,11 +19,11 @@ const ROUND = 'leyyo.webhook';
 
 /**
  * Puts webhooks into the lifecycle: the sender starts when the application gets ready and stops
- * when it drains. Without a store it starts nothing. It also puts the sender into the "scheduled"
- * entry point of `@leyyo/core`: the round `leyyo.webhook` of `scheduledRounds`, added at bootstrap
- * and removed at shutdown, runs `webhooks.tick({ deadline })` at every tick of a platform cron when
- * the sender keeps no timer of its own (`WebhookSettings.isTimed: false`), from the start until the
- * drain.
+ * when it drains. Without a store it starts nothing until one is attached (a memory `main` made by
+ * the first call starts it then). It also puts the sender into the "scheduled" entry point of
+ * `@leyyo/core`: the round `leyyo.webhook` of `scheduledRounds`, added at bootstrap and removed at
+ * shutdown, runs `webhooks.tick({ deadline })` at every tick of a platform cron when the sender
+ * keeps no timer of its own (`WebhookSettings.isTimed: false`), from the start until the drain.
  */
 @Injectable()
 export class WebhookHost {
@@ -38,8 +38,13 @@ export class WebhookHost {
     // Asked of the rounds, not kept here: a test may reset the rounds of core in between.
     if (!scheduledRounds.names.includes(ROUND)) {
       WebhookHost._removeRound = scheduledRounds.add(ROUND, async (t) => {
-        if (!WebhookHost._isRunning || settings.get(WebhookSettings).isTimed) {
-          // Before the start, during the drain, or when the sender's own timer runs the rounds.
+        if (
+          !WebhookHost._isRunning ||
+          !webhooks.isConfigured ||
+          settings.get(WebhookSettings).isTimed
+        ) {
+          // Before the start, without a store yet, during the drain, or when the sender's own
+          // timer runs the rounds.
           return;
         }
         // The claims use the time the round runs, not the planned time of the tick: a delivery
@@ -56,7 +61,8 @@ export class WebhookHost {
       drainNeeds.need('webhook', DRAIN_MS);
     }
     await webhooks.start();
-    WebhookHost._isRunning = webhooks.isConfigured;
+    // A store attached later (a memory `main` made by the first call) is ticked from then on.
+    WebhookHost._isRunning = true;
   }
 
   /** Stops the sender and waits for the round that runs. */

@@ -1,0 +1,73 @@
+{
+  "name": "@leyyo/webhook-receiver-records",
+  "version": "0.1.0",
+  "description": "The durable store of webhook ids of @leyyo/webhook-receiver on the system records of @leyyo/record: a message runs once across every pod, on any record store",
+  "keywords": [
+    "leyyo",
+    "webhook",
+    "receiver",
+    "records",
+    "idempotency",
+    "experimental",
+    "typescript",
+    "x-be-component",
+    "x-mr-child"
+  ],
+  "homepage": "https://github.com/leyyo-dev/webhook-mono#readme",
+  "bugs": {
+    "url": "https://github.com/leyyo-dev/webhook-mono/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leyyo-dev/webhook-mono.git",
+    "directory": "workspaces/receiver-records"
+  },
+  "license": "ISC",
+  "author": {
+    "name": "Mustafa Yelmer"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "@leyyo/webhook-mono": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "test:fix": "vitest run --update",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run x:type && npm run lint && npm run format && npm run test",
+    "fix": "npm run format:fix && npm run lint:fix",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist",
+    "x:type": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@leyyo/core": "^2.0.144",
+    "@leyyo/record": "^0.1.1",
+    "@leyyo/webhook-receiver": "^0.1.8"
+  },
+  "devDependencies": {
+    "@leyyo/core": "^2.0.144",
+    "@leyyo/record": "^0.1.1",
+    "@leyyo/server": "^2.0.34",
+    "@leyyo/test": "^2.0.32",
+    "@leyyo/webhook-receiver": "*",
+    "@leyyo/webhook-signature": "*"
+  }
+}

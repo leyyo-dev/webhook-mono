@@ -16,7 +16,8 @@ import { SqlMysql } from '@leyyo/sql-mysql';
 import { SqlOracle } from '@leyyo/sql-oracle';
 import { SqlPostgres } from '@leyyo/sql-postgres';
 import { webhookStoreSuite } from '@leyyo/webhook-testing';
-import { recordsWebhookStore, type RecordsWebhookStore } from '@leyyo/webhook-records';
+import type { RecordsWebhookStore } from '@leyyo/webhook-records';
+import { recordsWebhookStore } from '../src/records-webhook-store.ts';
 
 // The records store on real servers, each when its keys are set (the keys of the drivers'
 // configs); skipped otherwise. Each run makes a place of its own (a schema, a database, a scope)

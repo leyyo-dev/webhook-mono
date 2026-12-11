@@ -1,0 +1,9 @@
+{
+  "leyyo.webhook.receiver.WebhookIdState": "2.0.0",
+  "leyyo.webhook.receiver.WebhookIdState#claimed": "2.0.0",
+  "leyyo.webhook.receiver.WebhookIdState#done": "2.0.0",
+  "leyyo.webhook.receiver.WebhookIdState#running": "2.0.0",
+  "leyyo.webhook.receiver.WebhookInProgressError": "2.0.0",
+  "leyyo.webhook.receiver.WebhookReceiverMemoryConfig": "2.0.0",
+  "leyyo.webhook.receiver.WebhookReceiverMemoryConfig.reason": "2.0.0"
+}

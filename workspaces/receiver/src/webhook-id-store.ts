@@ -3,10 +3,20 @@ import type { WebhookIdState } from './webhook-id-state.ts';
 /**
  * Where `@VerifyWebhook` keeps the ids of the messages it handles, so a message runs once: a
  * repeat of a handled one is answered without running the handler, one still running answers
- * 409 (`WebhookInProgressError`). The memory store of `memoryWebhookIdStore()` serves one pod;
- * several pods share a store of a database or cache that the application gives.
+ * 409 (`WebhookInProgressError`). It is attached by name (`webhookReceivers.attach`); the memory
+ * store (`webhookReceivers.attachMemory()`) serves one pod, several pods share a durable one
+ * (`WebhookReceiverRecords` of `@leyyo/webhook-receiver-records`).
  */
 export interface WebhookIdStore {
+  /** The name of the store, for logs: `memory`, `records:main`. */
+  readonly name: string;
+  /**
+   * Opens the store when the application starts (`WebhookReceiverHost`): finds its backend and
+   * checks its tables. A store without it needs nothing.
+   */
+  open?(): Promise<void>;
+  /** Stops the work of the store (a removal of ended ids) when the application drains. */
+  stop?(): Promise<void>;
   /**
    * Takes an id for a call, for at most `ttlMs` (then another try may take it, e.g. after the pod
    * died); answers what it found. Atomic: of two calls at once, one gets `claimed`.
@@ -29,6 +39,7 @@ const MAX_IDS = 100_000;
 
 /** The ids of one pod, in memory, at most `MAX_IDS`. */
 class MemoryWebhookIdStoreImpl implements WebhookIdStore {
+  readonly name = 'memory';
   private readonly _ids = new Map<string, IdEntry>();
 
   claim(key: string, ttlMs: number): Promise<WebhookIdState> {
@@ -65,8 +76,8 @@ class MemoryWebhookIdStoreImpl implements WebhookIdStore {
 }
 
 /**
- * A new memory store of webhook ids, for one pod: the default of `@VerifyWebhook`, and for tests.
- * It keeps at most 100,000 ids, the oldest dropped first.
+ * A new memory store of webhook ids, for one pod: what `webhookReceivers.attachMemory()` attaches,
+ * and for tests. It keeps at most 100,000 ids, the oldest dropped first.
  */
 export function memoryWebhookIdStore(): WebhookIdStore {
   return new MemoryWebhookIdStoreImpl();

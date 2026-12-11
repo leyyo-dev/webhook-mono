@@ -38,6 +38,8 @@ Workspaces (each versions on its own):
 
 - `workspaces/records`: `@leyyo/webhook-records`, the store on the system records of
   `@leyyo/record`, on any record store (`x-be-component`).
+- `workspaces/receiver-records`: `@leyyo/webhook-receiver-records`, the store of webhook ids of the
+  receiver on the system records of `@leyyo/record`, shared by every pod (`x-be-component`).
 - `workspaces/http`: `@leyyo/webhook-http`, the management routes as a contract of
   `@leyyo/common-http` (`x-be-component`).
 

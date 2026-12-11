@@ -45,11 +45,15 @@ npm install @leyyo/webhook @leyyo/webhook-records @leyyo/record
 ```
 
 ```ts
-import { webhooks } from '@leyyo/webhook';
-import { recordsWebhookStore } from '@leyyo/webhook-records';
+import { WebhookRecords } from '@leyyo/webhook-records';
 
-webhooks.use(recordsWebhookStore({ store: 'main' })); // the record store, by name
+WebhookRecords.create().configure({ store: 'main' }).attach(); // the record store, by name
 ```
+
+`WebhookRecords.create(name = 'main')` starts the setup, `configure(options)` names the record
+store (once: a second call is `leyyo.webhook.records.configured`), and `attach()` builds the store
+and hands it to `webhooks.attach(name, store)` (without `configure` it is
+`leyyo.webhook.records.not-configured`); webhooks run on `main` (webhook-t168).
 
 ## Schema
 
@@ -131,6 +135,8 @@ The namespace `webhook` of the record layer; the prefix is `RECORD_TABLE_PREFIX`
   (webhook-t162). A write the database stops as a deadlock is run again by the layer.
 
 ## Options
+
+The options of `configure`:
 
 | Option           | Default | What                                                                                   |
 | ---------------- | ------- | -------------------------------------------------------------------------------------- |

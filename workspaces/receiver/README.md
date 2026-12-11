@@ -97,7 +97,7 @@ class HooksApi {
 | `endpointId`  |                                  | the endpoint id of `standard` with a public key (`v2a`)                                                                                         |
 | `toleranceMs` | `300000` (5 minutes)             | how far a signed timestamp may be from now (`standard`, `stripe`, `slack`; the `exp` and `nbf` of `qstash`)                                     |
 | `url`         |                                  | the public address QStash calls, a text or a function read on every call; the `sub` claim of `qstash` must equal it (not checked when left out) |
-| `ids`         | a memory store of the pod        | where handled ids are kept; `false` runs every call                                                                                             |
+| `ids`         | `'main'`                         | the name of the store of `webhookReceivers` the handled ids are kept in; `false` runs every call                                                |
 | `keepMs`      | `WEBHOOK_KEEP_MS` (24 hours)     | how long a handled id is kept                                                                                                                   |
 | `runningMs`   | `WEBHOOK_RUNNING_MS` (5 minutes) | how long a running call holds its id; a repeat after it runs again                                                                              |
 
@@ -135,9 +135,37 @@ same message (webhook-t144, webhook-t145, webhook-t146, webhook-t150).
   never got runs again (webhook-t147).
 - The key is the scheme and the signed value, without the path: the same delivery on two routes
   that share a store runs once (webhook-t148).
-- The memory store (`memoryWebhookIdStore()`) serves one pod and keeps at most 100,000 keys. With
-  several pods give a shared `WebhookIdStore` (`claim`, `complete`, `release`) on Redis or a table;
-  its `claim` must be atomic. `ids: false` runs every call.
+- The ids live in a store of `webhookReceivers`, named by `ids` (`main` by default); `ids: false`
+  runs every call. See "Stores of ids" below.
+
+## Stores of ids
+
+The stores are attached by name (`docs/stores.md` of leyyo/common-mono):
+
+```ts
+import { WebhookReceiverRecords } from '@leyyo/webhook-receiver-records';
+
+WebhookReceiverRecords.create().configure({ store: 'main' }).attach(); // shared by every pod
+```
+
+- `WebhookReceiverRecords` of `@leyyo/webhook-receiver-records` keeps the ids on the system
+  records of `@leyyo/record`, on any record store: one store for every pod, so a message runs once
+  across them. A store of your own (`WebhookIdStore`: `name`, `claim`, `complete`, `release`, and
+  `open` and `stop` when it needs them; `claim` must be atomic) goes to
+  `webhookReceivers.attach(name, store)`. `webhookReceivers.get(name?)` answers a store,
+  `webhookReceivers.find(name?)` without making one.
+- `webhookReceivers.attachMemory(name?, { memory: { reason } }?)` keeps the ids of one pod
+  (`memoryWebhookIdStore()`, at most 100,000 keys, the oldest dropped first): with several pods a
+  message may run once per pod. Without an attached `main`, a route on it makes one so.
+- `WebhookReceiverHost` opens the stores with the checks of the start (`@OnVerify`, before any port
+  opens) and checks the names the routes use: an unknown one is `leyyo.webhook.receiver.unknown`.
+  A memory store is a developer warning in `development` and `test`
+  (`leyyo.webhook.receiver.memory`); elsewhere it stops the start
+  (`leyyo.webhook.receiver.memory-refused`) unless a reason is given: `memory: { reason }` or
+  `WEBHOOK_RECEIVER_MEMORY_REASON` (webhook-t169, webhook-t170).
+- A taken name is `leyyo.webhook.receiver.name-taken`, a name that is not kebab-case
+  `leyyo.webhook.receiver.invalid-name`, an `ids` that is no name
+  `leyyo.webhook.receiver.invalid-ids`.
 
 ## Errors
 

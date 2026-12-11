@@ -6,7 +6,7 @@ import { testTool } from '@leyyo/core/testing';
 import { HttpApi, Post, Status } from '@leyyo/common-http';
 import { Controller, httpServer } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
-import { memoryWebhookIdStore, VerifyWebhook } from '@leyyo/webhook-receiver';
+import { memoryWebhookIdStore, VerifyWebhook, webhookReceivers } from '@leyyo/webhook-receiver';
 
 const STRIPE_SECRET = 'whsec_stripe';
 const SLACK_SECRET = 'slack-secret';
@@ -18,7 +18,7 @@ const seen: Record<'stripe' | 'slack', unknown[]> = { stripe: [], slack: [] };
 @HttpApi('/hooks')
 class TimedHooksApi {
   @Post('/stripe')
-  @VerifyWebhook({ scheme: 'stripe', secrets: [STRIPE_SECRET], ids })
+  @VerifyWebhook({ scheme: 'stripe', secrets: [STRIPE_SECRET] })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -28,7 +28,7 @@ class TimedHooksApi {
   }
 
   @Post('/slack')
-  @VerifyWebhook({ scheme: 'slack', secrets: [SLACK_SECRET], ids })
+  @VerifyWebhook({ scheme: 'slack', secrets: [SLACK_SECRET] })
   @Input('unknown')
   @Output('undefined')
   @Status(204)
@@ -68,6 +68,7 @@ const slackSigned = (body: string, timestampS: number): Record<string, string> =
 
 beforeAll(async () => {
   config.load({ sources: [testTool.source({})] });
+  webhookReceivers.attach('main', ids);
   const server = NodeHttpProvider.create().http({ port: 0, host: '127.0.0.1' }).attach();
   httpServer.mount({ controllers: [TimedHooksController] });
   const address = await server.listen();
@@ -79,6 +80,7 @@ afterAll(async () => {
   httpServer.$testReset();
   provider.$testClear('http-server');
   config.$testReset();
+  webhookReceivers.$testReset();
 });
 
 describe('schemes that sign a timestamp', () => {

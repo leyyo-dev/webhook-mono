@@ -2,6 +2,7 @@ import './guard.ts';
 import './literals.ts';
 
 export { WebhookSchemaConfig } from './config/webhook-schema.config.ts';
+export { WebhookMemoryConfig } from './config/webhook-memory.config.ts';
 export { WebhookConfig } from './config/webhook.config.ts';
 export { DeliveryOutcomeItems, type DeliveryOutcome } from './delivery-outcome.ts';
 export {
@@ -47,6 +48,7 @@ export {
   type UpdateEndpointInput,
   type WebhookEndpoints,
 } from './webhook-endpoints.ts';
+export { WEBHOOK_DEFAULT_NAME, type WebhookAttachOptions } from './webhook-store-holder.ts';
 export { WebhookSettings } from './webhook.settings.ts';
 export {
   webhooks,

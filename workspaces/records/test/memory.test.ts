@@ -16,7 +16,6 @@ import { recordStores, type RecordStore } from '@leyyo/record';
 import { MemoryRecordStore } from '@leyyo/record/testing';
 import { MemoryHttpClientProvider } from '@leyyo/http/testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
-import { MemoryKeyStore } from '@leyyo/protect/testing';
 import {
   WebhookSchemaConfig,
   WebhookSettings,
@@ -27,11 +26,11 @@ import {
 } from '@leyyo/webhook';
 import { memoryWebhookReceiver, type MemoryWebhookReceiver } from '@leyyo/webhook/testing';
 import { webhookStoreSuite } from '@leyyo/webhook-testing';
+import { WebhookRecords, type RecordsWebhookStore } from '@leyyo/webhook-records';
 import {
   recordsWebhookStore,
-  type RecordsWebhookStore,
   type RecordsWebhookStoreOptions,
-} from '@leyyo/webhook-records';
+} from '../src/records-webhook-store.ts';
 
 let count = 0;
 
@@ -317,6 +316,24 @@ describe('the records webhook store', () => {
       config.$testSet(WebhookSchemaConfig, {});
     }
   });
+
+  test('[webhook-t168] WebhookRecords attaches the store to webhooks once, and only after configure', async () => {
+    await testResets.$testRun();
+    const entity = await memoryRecordStore();
+    const notConfigured = testTool.errorOf(() => WebhookRecords.create().attach());
+    assert.equal((notConfigured as { code?: string }).code, 'leyyo.webhook.records.not-configured');
+    const setup = WebhookRecords.create().configure({ store: entity.name });
+    const configured = testTool.errorOf(() => setup.configure({ store: entity.name }));
+    assert.equal((configured as { code?: string }).code, 'leyyo.webhook.records.configured');
+    const store = setup.attach();
+    assert.equal(webhooks.get(), store);
+    assert.equal(store.name, `records:${entity.name}`);
+    const taken = testTool.errorOf(() =>
+      WebhookRecords.create().configure({ store: entity.name }).attach(),
+    );
+    assert.equal((taken as { code?: string }).code, 'leyyo.webhook.name-taken');
+    await testResets.$testRun();
+  });
 });
 
 describe('the sender on the records store', () => {
@@ -333,7 +350,7 @@ describe('the sender on the records store', () => {
     config.load({
       sources: [testTool.source({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64') })],
     });
-    dataProtection.configure({ store: new MemoryKeyStore() });
+    dataProtection.attachMemory();
     await keyRing.refresh();
     settings.get(WebhookSettings);
     settings.$testSet(WebhookSettings, { jitter: 0 });
@@ -341,7 +358,7 @@ describe('the sender on the records store', () => {
     storeClock = 0;
     const made = await memoryStore({ clockRefreshMs: 0 }, () => Date.now() + storeClock);
     entity = made.entity;
-    webhooks.use(made.store);
+    webhooks.attach('main', made.store);
     receiver = memoryWebhookReceiver();
     MemoryHttpClientProvider.create().client({ timeoutMs: 1000 }).handle(receiver.handle).attach();
   });

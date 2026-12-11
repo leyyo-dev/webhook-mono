@@ -1,0 +1,21 @@
+{
+  "leyyo.webhook.http.WebhookDeliveryApi": "2.0.0",
+  "leyyo.webhook.http.WebhookDeliveryApi.attempts": "2.0.0",
+  "leyyo.webhook.http.WebhookDeliveryApi.delivery": "2.0.0",
+  "leyyo.webhook.http.WebhookDeliveryApi.endpointDeliveries": "2.0.0",
+  "leyyo.webhook.http.WebhookDeliveryApi.message": "2.0.0",
+  "leyyo.webhook.http.WebhookDeliveryApi.messageDeliveries": "2.0.0",
+  "leyyo.webhook.http.WebhookDeliveryApi.publicKeys": "2.0.0",
+  "leyyo.webhook.http.WebhookDeliveryApi.replay": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.create": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.disable": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.endpoint": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.endpoints": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.pause": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.remove": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.resume": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.rotateSecret": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.sendTest": "2.0.0",
+  "leyyo.webhook.http.WebhookEndpointApi.update": "2.0.0"
+}

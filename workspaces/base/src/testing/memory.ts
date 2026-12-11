@@ -16,8 +16,9 @@ import type {
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 /**
- * The store of one process, in memory, for tests: every pod would keep its own records and lose
- * them on restart, so an application never runs on it.
+ * The store of one process, in memory: every pod keeps its own records and loses them on restart.
+ * `webhooks.attachMemory()` runs on it (a developer warning in development and test, a reason
+ * elsewhere), and the shared suite tests it.
  */
 class MemoryWebhookStore implements WebhookStore {
   readonly name = 'memory';
@@ -218,7 +219,7 @@ class MemoryWebhookStore implements WebhookStore {
   }
 }
 
-/** A new, empty store in memory: `webhooks.use(memoryWebhookStore())` in a test. */
+/** A new, empty memory store, for the shared suite; applications use `webhooks.attachMemory()`. */
 export function memoryWebhookStore(): WebhookStore {
   return new MemoryWebhookStore();
 }

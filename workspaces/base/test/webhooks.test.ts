@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import {
@@ -18,7 +18,6 @@ import { testTool } from '@leyyo/core/testing';
 import { HttpClientAddressRefusedError, HttpClientNetworkError } from '@leyyo/http';
 import { MemoryHttpClientProvider, type MemoryHttpClientReply } from '@leyyo/http/testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
-import { MemoryKeyStore } from '@leyyo/protect/testing';
 import { WebhookSignatureInvalidError, webhookSignature } from '@leyyo/webhook-signature';
 import {
   WebhookBodyTooLargeError,
@@ -87,11 +86,11 @@ beforeEach(async () => {
   config.$testReset();
   masterKey = randomBytes(32).toString('base64');
   config.load({ sources: [testTool.source({ PROTECT_MASTER_KEYS: masterKey })] });
-  dataProtection.configure({ store: new MemoryKeyStore() });
+  dataProtection.attachMemory();
   await keyRing.refresh();
   setSettings({});
   store = memoryWebhookStore();
-  webhooks.use(store);
+  webhooks.attach('main', store);
   receiver = memoryWebhookReceiver();
   MemoryHttpClientProvider.create().client({ timeoutMs: 1000 }).handle(receiver.handle).attach();
 });
@@ -799,19 +798,59 @@ describe('lifecycle', () => {
     await webhooks.applySchema();
   });
 
-  test('[webhook-t58] a second store, or a call without one, is a developer error', async () => {
-    const second = testTool.errorOf(() => {
-      webhooks.use(memoryWebhookStore());
+  test('[webhook-t58] a taken, an invalid or an unknown store name is a developer error', () => {
+    const taken = testTool.errorOf(() => {
+      webhooks.attach('main', memoryWebhookStore());
     }) as DeveloperError;
-    assert.equal(second.code, 'leyyo.webhook.store-set');
+    assert.equal(taken.code, 'leyyo.webhook.name-taken');
+    const invalid = testTool.errorOf(() => {
+      webhooks.attach('Main', memoryWebhookStore());
+    }) as DeveloperError;
+    assert.equal(invalid.code, 'leyyo.webhook.invalid-name');
+    const unknown = testTool.errorOf(() => webhooks.get('billing')) as DeveloperError;
+    assert.equal(unknown.code, 'leyyo.webhook.unknown');
+    assert.equal(webhooks.get(), store);
+    assert.deepEqual(webhooks.names, ['main']);
+  });
+
+  test('[webhook-t166] without an attached store the first call makes a memory main in test, and the started host sends from it', async () => {
+    vi.useRealTimers();
     webhooks.$testReset();
+    setSettings({ intervalMs: 5 });
+    const host = new WebhookHost();
+    await host.start();
     assert.equal(webhooks.isConfigured, false);
+    await endpointFor();
+    assert.equal(webhooks.isConfigured, true);
+    assert.equal(webhooks.get().name, 'memory');
+    await webhooks.emit(paid());
+    for (let wait = 0; wait < 100 && receiver.calls.length === 0; wait++) {
+      await testTool.settle(5);
+    }
+    await host.stop();
+    assert.equal(receiver.calls.length, 1);
+  });
+
+  test('[webhook-t167] a memory store outside development and test needs a reason: refused at the start, and a memory main made by a call after the start fails that call', async () => {
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    webhooks.$testReset();
+    webhooks.attachMemory();
+    assert.equal(await testTool.rejectionCodeOf(webhooks.start()), 'leyyo.webhook.memory-refused');
+    await webhooks.stop();
+    webhooks.$testReset();
+    webhooks.attachMemory('main', { memory: { reason: 'a demo deploy' } });
     await webhooks.start();
-    assert.equal(await testTool.rejectionCodeOf(webhooks.emit(paid())), 'leyyo.webhook.no-store');
+    await webhooks.stop();
+    webhooks.$testReset();
+    await webhooks.start();
     assert.equal(
-      await testTool.rejectionCodeOf(webhookEndpoints.find('ep_1')),
-      'leyyo.webhook.no-store',
+      await testTool.rejectionCodeOf(webhooks.emit(paid())),
+      'leyyo.webhook.memory-refused',
     );
+    assert.equal(webhooks.find(), undefined, 'a refused main is not kept');
   });
 
   test('[webhook-t59] a store that fails to open is opened again by the next call', async () => {
@@ -822,7 +861,7 @@ describe('lifecycle', () => {
     Object.assign(flaky, {
       open: () => (fails-- > 0 ? Promise.reject(new Error('down')) : open()),
     });
-    webhooks.use(flaky);
+    webhooks.attach('main', flaky);
     assert.notEqual(await testTool.rejectionOf(webhooks.findMessage('msg_1')), undefined);
     assert.equal(await webhooks.findMessage('msg_1'), undefined);
     assert.equal(await webhooks.findDelivery('dlv_1'), undefined);

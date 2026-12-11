@@ -43,20 +43,38 @@ npm install @leyyo/webhook @leyyo/webhook-signature @leyyo/core @leyyo/http @ley
 
 All are peer dependencies. The application attaches:
 
-- a store: `@leyyo/webhook-records`, on any record store of `@leyyo/entity` (a memory store for
-  tests is in `@leyyo/webhook/testing`);
+- a store: `WebhookRecords` of `@leyyo/webhook-records`, on any record store of `@leyyo/record`
+  (without one, the first call makes a memory store, see "The store" below);
 - an HTTP client provider that guards addresses: undici, axios, got or superagent of
   `@leyyo/http-*` (fetch and ky cannot, and the start refuses them);
 - `@leyyo/protect`, which keeps the secrets of the endpoints encrypted.
 
 ```ts
-import { webhooks } from '@leyyo/webhook';
-import { recordsWebhookStore } from '@leyyo/webhook-records';
+import { WebhookRecords } from '@leyyo/webhook-records';
 import { UndiciProvider } from '@leyyo/http-undici';
 
 UndiciProvider.create().client({ timeoutMs: 15_000 }).attach();
-webhooks.use(recordsWebhookStore({ store: 'main' }));
+WebhookRecords.create().configure({ store: 'main' }).attach(); // the record store, by name
 ```
+
+## The store
+
+Webhooks keep their stores by name and run on `main` (`docs/stores.md` of leyyo/common-mono):
+
+- `WebhookRecords.create(name).configure({ store, clockRefreshMs }).attach()` of
+  `@leyyo/webhook-records` builds the store and calls `webhooks.attach(name, store)`; a store of
+  your own goes there too. `webhooks.get(name?)` answers it, `webhooks.find(name?)` without making
+  one. A taken name is `leyyo.webhook.name-taken`, a name that is not kebab-case
+  `leyyo.webhook.invalid-name`, another name never attached `leyyo.webhook.unknown`; a setup
+  configured twice or attached without `configure` is `leyyo.webhook.records.configured` /
+  `.not-configured`.
+- `webhooks.attachMemory(name?, { memory: { reason } }?)` keeps the records in the process: one pod,
+  lost on restart. Without an attached `main`, the first call that needs it (an endpoint, an emit)
+  makes one so, and a started `WebhookHost` starts the sender then. In `development` and `test`
+  it is a developer warning (`leyyo.webhook.memory`); elsewhere a memory store is refused at the
+  start, and a memory `main` made by a call after the start fails that call
+  (`leyyo.webhook.memory-refused`), unless a reason is given: `memory: { reason }` or
+  `WEBHOOK_MEMORY_REASON` (webhook-t166, webhook-t167).
 
 `WebhookHost` starts the sender when the application gets ready and stops it when it drains. The
 rounds of the sender's timer are deferred work of `backgroundWork` (`@leyyo/core`), so the stop of
@@ -244,11 +262,11 @@ owner as a label (webhook-t159).
 
 ```ts
 import { MemoryHttpClientProvider } from '@leyyo/http/testing';
-import { memoryWebhookReceiver, memoryWebhookStore } from '@leyyo/webhook/testing';
+import { memoryWebhookReceiver } from '@leyyo/webhook/testing';
 
 const receiver = memoryWebhookReceiver();
 MemoryHttpClientProvider.create().client({ timeoutMs: 1000 }).handle(receiver.handle).attach();
-webhooks.use(memoryWebhookStore());
+webhooks.attachMemory();
 
 receiver.answer = () => ({ status: 500, headers: {}, body: new Uint8Array() });
 await webhooks.runDue(new Date());
@@ -256,4 +274,5 @@ receiver.verify(receiver.calls[0], [secret]);
 ```
 
 A store of another package runs the shared tests: `webhookStoreSuite('records', create)` of
-`@leyyo/webhook-testing`.
+`@leyyo/webhook-testing`; `memoryWebhookStore()` of `@leyyo/webhook/testing` is the memory store
+for it.

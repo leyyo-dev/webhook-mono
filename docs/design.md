@@ -30,22 +30,26 @@ Why not leyyo's hooks: they are pulled by a leyyo application and carry metadata
 
 ## 2. Packages
 
-| Workspace              | Package                    | Role                                                                                                                                                              |
-| ---------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspaces/signature` | `@leyyo/webhook-signature` | sign and verify by the Standard Webhooks spec, verify the schemes of Stripe, GitHub, Slack and Shopify, the HMAC helpers; light, no store and no HTTP (section 3) |
-| `workspaces/receiver`  | `@leyyo/webhook-receiver`  | `@VerifyWebhook` on routes of `@leyyo/server`: the signature over the raw body before anything else, a message run once (section 9)                               |
-| `workspaces/base`      | `@leyyo/webhook`           | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver under `/testing`                                           |
-| `workspaces/testing`   | `@leyyo/webhook-testing`   | `webhookStoreSuite`, the shared store tests on Vitest; a dev dependency of tests only                                                                             |
-| `workspaces/records`   | `@leyyo/webhook-records`   | the store on the system records of `@leyyo/record`, any record store (section 13)                                                                                 |
-| `workspaces/http`      | `@leyyo/webhook-http`      | the management routes as a contract of `@leyyo/common-http` (section 10)                                                                                          |
-| `workspaces/types`     | `@leyyo/webhook-types`     | with `webhook-http` only: the shapes of its answers, for front ends (`mon.2.1`)                                                                                   |
+| Workspace                     | Package                           | Role                                                                                                                                                              |
+| ----------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspaces/signature`        | `@leyyo/webhook-signature`        | sign and verify by the Standard Webhooks spec, verify the schemes of Stripe, GitHub, Slack and Shopify, the HMAC helpers; light, no store and no HTTP (section 3) |
+| `workspaces/receiver`         | `@leyyo/webhook-receiver`         | `@VerifyWebhook` on routes of `@leyyo/server`: the signature over the raw body before anything else, a message run once (section 9)                               |
+| `workspaces/base`             | `@leyyo/webhook`                  | endpoints, `emit`, fan-out, the sender (runner), the store contract; a memory store, a memory receiver under `/testing`                                           |
+| `workspaces/testing`          | `@leyyo/webhook-testing`          | `webhookStoreSuite`, the shared store tests on Vitest; a dev dependency of tests only                                                                             |
+| `workspaces/records`          | `@leyyo/webhook-records`          | the store on the system records of `@leyyo/record`, any record store (section 13)                                                                                 |
+| `workspaces/receiver-records` | `@leyyo/webhook-receiver-records` | the store of webhook ids of the receiver on the system records of `@leyyo/record`, shared by every pod (section 9)                                                |
+| `workspaces/http`             | `@leyyo/webhook-http`             | the management routes as a contract of `@leyyo/common-http` (section 10)                                                                                          |
+| `workspaces/types`            | `@leyyo/webhook-types`            | with `webhook-http` only: the shapes of its answers, for front ends (`mon.2.1`)                                                                                   |
 
 - All are `x-be-component` (`web.1.6`: no front end runs this code). `webhook-signature` is a light
   workspace of its own (`mon.3.11`): receivers (leyyo/server-mono, leyyo/payment-mono,
   leyyo/sms-mono) need it without the sender, its store and its runner. The base depends on it.
+- `webhook-receiver-records` is a workspace of its own, not a part of `webhook-records`: a
+  receiver needs neither the sender nor its store.
 - The store builds on the record layer of `@leyyo/record` (entity-681), never on a driver,
   and takes the record store the application attached, by name (`g:prv.6.3`):
-  `recordsWebhookStore({ store: 'main' })`.
+  `WebhookRecords.create().configure({ store: 'main' }).attach()` (the store convention of
+  `docs/stores.md` of leyyo/common-mono, webhook-164).
   No store on a cache: a lost delivery is an event the receiver never hears of (`g:cas.1.3`).
 - No `webhook-contracts` until two backend workspaces share runtime code (`mon.2.2.5` does not apply,
   as in the other library monorepos).
@@ -104,7 +108,7 @@ webhookSignature.verify({ body, headers, secrets, toleranceMs: 300_000 }); // th
 ## 5. Use
 
 ```ts
-webhooks.use(recordsWebhookStore({ store: 'main' })); // once, before the start
+WebhookRecords.create().configure({ store: 'main' }).attach(); // once, before the start
 
 const { endpoint, secret } = await webhookEndpoints.create({
   owner: orgId,
@@ -248,7 +252,11 @@ metadata service, the cluster's services, localhost.
   The unsigned id headers (`X-GitHub-Delivery`, `X-Shopify-Webhook-Id`, `Upstash-Message-Id`) are
   only `id`, for logs: keyed on them, a replay with a changed header ran again. The key is
   claimed in a `WebhookIdStore` before the handler (at most 5 minutes), marked done after it and
-  freed when it fails. A repeat of a done message answers without running the handler, so the
+  freed when it fails. The stores are attached by name to `webhookReceivers` (the store convention
+  of `docs/stores.md` of leyyo/common-mono, webhook-165): `WebhookReceiverRecords` of
+  `@leyyo/webhook-receiver-records` on the records, shared by every pod; a memory one of one pod
+  only with a warning in development and test, elsewhere with a reason. `ids` of `@VerifyWebhook`
+  names the store, `main` by default. A repeat of a done message answers without running the handler, so the
   sender stops retrying; a repeat of a running one answers 409 (`WebhookInProgressError`), so it
   tries later.
 - The key is kept `keepMs` (24 hours, longer than the retries of the senders), shorter when the

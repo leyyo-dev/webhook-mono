@@ -8,7 +8,8 @@ import {
 } from '@leyyo/webhook-signature';
 import { FQN } from './namespace.ts';
 import { WebhookInProgressError } from './errors/webhook-in-progress.error.ts';
-import { memoryWebhookIdStore, type WebhookIdStore } from './webhook-id-store.ts';
+import type { WebhookIdStore } from './webhook-id-store.ts';
+import { webhookReceivers, WEBHOOK_RECEIVER_DEFAULT_NAME } from './webhook-receivers.ts';
 
 /**
  * How long a handled message is kept by default: 24 hours, longer than the retries of the senders.
@@ -46,12 +47,13 @@ export interface VerifyWebhookOptions {
    */
   readonly url?: string | (() => string | Promise<string>);
   /**
-   * Where the keys of handled messages are kept, so a message runs once within `keepMs`; a memory
-   * store of the pod by default, `false` to run every call. The key is what the signature fixes
-   * (`key` of `webhookSchemes.verify`), never an unsigned header, and not the path: one store
-   * dedupes a message across the routes that share it.
+   * The name of the store of `webhookReceivers` the keys of handled messages are kept in, so a
+   * message runs once within `keepMs`; `main` by default (a memory store of the pod when none is
+   * attached), `false` to run every call. The key is what the signature fixes (`key` of
+   * `webhookSchemes.verify`), never an unsigned header, and not the path: one store dedupes a
+   * message across the routes that share it.
    */
-  readonly ids?: WebhookIdStore | false;
+  readonly ids?: string | false;
   /**
    * How long a handled message is kept; `WEBHOOK_KEEP_MS` (24 hours) by default, shorter when the
    * signature stops passing sooner (the `exp` of `qstash`, the timestamp of `stripe` and `slack`).
@@ -76,9 +78,6 @@ interface OnceInput {
 
 /** The work of `@VerifyWebhook`: the signature first, then the message once. */
 class WebhookGate {
-  /** The memory store of the pod, made on the first route that needs it. */
-  private _podIds: WebhookIdStore | undefined;
-
   /** Verifies the call, then runs it once per signed key. */
   async run(
     ctx: HandlerContext,
@@ -103,10 +102,10 @@ class WebhookGate {
       ...(options.toleranceMs === undefined ? {} : { toleranceMs: options.toleranceMs }),
       ...(url === undefined ? {} : { url }),
     });
-    const ids = options.ids === false ? undefined : (options.ids ?? this._pod());
-    if (ids === undefined) {
+    if (options.ids === false) {
       return call();
     }
+    const ids = webhookReceivers.get(options.ids ?? WEBHOOK_RECEIVER_DEFAULT_NAME);
     // The key is signed: a replay with a changed id header is the same message (21-02). No path
     // in it: the same delivery on two routes of one store is one (21-01).
     const keepMs = options.keepMs ?? WEBHOOK_KEEP_MS;
@@ -148,12 +147,6 @@ class WebhookGate {
     await ids.complete(key, keepMs);
     return result;
   }
-
-  /** The memory store of the pod. */
-  private _pod(): WebhookIdStore {
-    this._podIds ??= memoryWebhookIdStore();
-    return this._podIds;
-  }
 }
 
 const webhookGate = new WebhookGate();
@@ -163,7 +156,8 @@ const def = defineInterceptor<VerifyWebhookOptions>({
   contexts: ['http'],
   // The signature is the call's credential: the route needs no other security, and no security
   // layer either (`secures-itself`: no `leyyo.core.security.none` for it, common-1378).
-  tags: ['security', 'secures-itself'],
+  // Only on a route: the whole application never takes one sender's signature (common-1752).
+  tags: ['security', 'secures-itself', 'route-only'],
   // Around the checks and the input pipeline: nothing reads a call before its signature holds.
   wraps: 'call',
   validate: (options) => {
@@ -178,6 +172,21 @@ const def = defineInterceptor<VerifyWebhookOptions>({
           fix: '@VerifyWebhook({ secrets: () => [config.get(HooksConfig).secret] })',
         },
       );
+    }
+    const ids: unknown = given?.ids;
+    if (ids !== undefined && ids !== false && typeof ids !== 'string') {
+      throw new DeveloperError(
+        'leyyo.webhook.receiver.invalid-ids',
+        '@VerifyWebhook(...) names its store of ids, or gives false',
+        {
+          hint: 'The stores of webhook ids are attached by name to webhookReceivers.',
+          fix: "@VerifyWebhook({ secrets, ids: 'payments' }) after WebhookReceiverRecords.create('payments').configure({ store: 'main' }).attach()",
+        },
+      );
+    }
+    if (ids !== false) {
+      // Checked by the start (`WebhookReceiverHost`), so an unknown name stops it.
+      webhookReceivers.need(typeof ids === 'string' ? ids : WEBHOOK_RECEIVER_DEFAULT_NAME);
     }
     const scheme: unknown = given?.scheme;
     if (scheme !== undefined && !(WebhookSchemeItems as readonly unknown[]).includes(scheme)) {

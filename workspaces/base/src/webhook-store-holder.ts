@@ -1,71 +1,221 @@
-import { DeveloperError } from '@leyyo/core';
+import { config, deployment, DeveloperError, developerWarnings } from '@leyyo/core';
+import { WebhookMemoryConfig } from './config/webhook-memory.config.ts';
 import type { WebhookStore } from './store.ts';
+import { memoryWebhookStore } from './testing/memory.ts';
 
-/** The store of the process, shared by the endpoints and the messages; not exported. */
-export interface WebhookStoreHolder {
-  /** Whether a store was given. */
-  readonly isConfigured: boolean;
-  /** The store, before it is opened; `undefined` without one. */
-  readonly current: WebhookStore | undefined;
+/** The name of the store webhooks run on, and the one `webhooks.get()` answers without a name. */
+export const WEBHOOK_DEFAULT_NAME = 'main';
+
+/** How a store of webhooks is attached: the exception of a memory store. */
+export interface WebhookAttachOptions {
   /**
-   * Takes the store once.
-   * @throws {DeveloperError} `leyyo.webhook.store-set`.
+   * Lets a memory store run outside `development` and `test`, with the reason; it loses what it
+   * holds when the pod dies. `WEBHOOK_MEMORY_REASON` does the same for every memory store.
    */
-  use(store: WebhookStore, isStarted: boolean): void;
+  readonly memory?: { readonly reason: string };
+}
+
+/** An attached store and how it came. */
+interface Attached {
+  readonly store: WebhookStore;
+  readonly options: WebhookAttachOptions;
+  readonly isMemory: boolean;
+  opened?: Promise<void> | undefined;
+}
+
+/** The stores of the process by name, shared by the endpoints and the messages; not exported. */
+export interface WebhookStoreHolder {
+  /** Whether the store `main` is attached. */
+  readonly isConfigured: boolean;
+  /** The names of the attached stores. */
+  readonly names: readonly string[];
+  /** The store `main`, before it is opened; `undefined` without one. */
+  readonly current: WebhookStore | undefined;
+  /** Whether the store `main` keeps its records in memory. */
+  readonly isMemory: boolean;
   /**
-   * The store, opened once.
-   * @throws {DeveloperError} `leyyo.webhook.no-store`.
+   * Adds a store by name.
+   * @throws {DeveloperError} `leyyo.webhook.name-taken`, `leyyo.webhook.invalid-name`,
+   * `leyyo.webhook.memory-refused` (a memory store made after the start outside `development` and
+   * `test` without a reason).
+   */
+  attach(
+    name: string,
+    store: WebhookStore,
+    options: WebhookAttachOptions,
+    isMemory: boolean,
+  ): WebhookStore;
+  /**
+   * The store of a name (`main` by default); a memory `main` is made when none is attached.
+   * @throws {DeveloperError} `leyyo.webhook.unknown`, `leyyo.webhook.memory-refused`.
+   */
+  get(name?: string): WebhookStore;
+  /** The store of a name, or `undefined`; makes none. */
+  find(name?: string): WebhookStore | undefined;
+  /**
+   * The store `main`, opened once (a memory one made when none is attached).
+   * @throws {DeveloperError} `leyyo.webhook.memory-refused`.
    */
   open(): Promise<WebhookStore>;
-  /** Only for tests: forgets the store. */
+  /**
+   * Checks the memory store `main` against the environment; `webhooks.start()` calls it, so a
+   * memory store attached before the start is refused there.
+   * @throws {DeveloperError} `leyyo.webhook.memory-refused`.
+   */
+  checkMemory(): void;
+  /** Called when the store `main` is attached, so a started host starts its sender. */
+  onMain(callback: (() => void) | undefined): void;
+  /** Only for tests: forgets the stores. */
   $testReset(): void;
 }
 
+const NAME = /^[a-z][a-z0-9-]{0,62}$/;
+
 class WebhookStoreHolderImpl implements WebhookStoreHolder {
-  private _store: WebhookStore | undefined;
-  private _opened: Promise<void> | undefined;
+  private readonly _stores = new Map<string, Attached>();
+  private _onMain: (() => void) | undefined;
+  /** Set once the start checked the stores: a memory store made since is checked when made. */
+  private _isChecked = false;
 
   get isConfigured(): boolean {
-    return this._store !== undefined;
+    return this._stores.has(WEBHOOK_DEFAULT_NAME);
+  }
+
+  get names(): readonly string[] {
+    return [...this._stores.keys()];
   }
 
   get current(): WebhookStore | undefined {
-    return this._store;
+    return this._stores.get(WEBHOOK_DEFAULT_NAME)?.store;
   }
 
-  use(store: WebhookStore, isStarted: boolean): void {
-    if (this._store !== undefined || isStarted) {
-      throw new DeveloperError('leyyo.webhook.store-set', 'The store of webhooks is set already', {
-        store: store.name,
-        current: this._store?.name,
-        hint: 'Webhooks are kept in one store per process, given once before the application starts.',
-        fix: 'Call webhooks.use(store) once, in the setup of the application.',
-      });
-    }
-    this._store = store;
+  get isMemory(): boolean {
+    return this._stores.get(WEBHOOK_DEFAULT_NAME)?.isMemory ?? false;
   }
 
-  async open(): Promise<WebhookStore> {
-    const store = this._store;
-    if (store === undefined) {
-      throw new DeveloperError('leyyo.webhook.no-store', 'Webhooks have no store', {
-        hint: 'Endpoints, messages and deliveries are kept in a store the application attaches, so they survive restarts and are sent once across pods.',
-        fix: "import { recordsWebhookStore } from '@leyyo/webhook-records';\nwebhooks.use(recordsWebhookStore({ store: 'main' }));\nIn a test: webhooks.use(memoryWebhookStore()) of @leyyo/webhook/testing.",
-      });
+  attach(
+    name: string,
+    store: WebhookStore,
+    options: WebhookAttachOptions,
+    isMemory: boolean,
+  ): WebhookStore {
+    if (!NAME.test(name)) {
+      throw new DeveloperError(
+        'leyyo.webhook.invalid-name',
+        `The store name ${name} of webhooks is not kebab-case`,
+        { name, fix: "Name it in lowercase kebab-case; webhooks run on 'main'." },
+      );
     }
-    this._opened ??= store.open().catch((e: unknown) => {
-      this._opened = undefined;
-      throw e;
-    });
-    await this._opened;
+    if (this._stores.has(name)) {
+      throw new DeveloperError(
+        'leyyo.webhook.name-taken',
+        `The store ${name} of webhooks is attached already`,
+        {
+          name,
+          store: store.name,
+          current: this._stores.get(name)?.store.name,
+          fix: 'Attach each store once, with a name of its own.',
+        },
+      );
+    }
+    const attached: Attached = { store, options, isMemory };
+    if (isMemory && this._isChecked) {
+      // Made after the start (a memory `main` made by its first call): checked here, so a refused
+      // one fails the call that made it and is never kept.
+      this._checkMemory(name, attached);
+    }
+    this._stores.set(name, attached);
+    if (name === WEBHOOK_DEFAULT_NAME) {
+      this._onMain?.();
+    }
     return store;
   }
 
+  get(name = WEBHOOK_DEFAULT_NAME): WebhookStore {
+    const found = this._stores.get(name);
+    if (found !== undefined) {
+      return found.store;
+    }
+    if (name !== WEBHOOK_DEFAULT_NAME) {
+      throw new DeveloperError('leyyo.webhook.unknown', `No store ${name} of webhooks`, {
+        name,
+        known: this.names,
+        fix: `Attach it at start, e.g. WebhookRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/webhook-records.`,
+      });
+    }
+    return this.attach(name, memoryWebhookStore(), {}, true);
+  }
+
+  find(name = WEBHOOK_DEFAULT_NAME): WebhookStore | undefined {
+    return this._stores.get(name)?.store;
+  }
+
+  async open(): Promise<WebhookStore> {
+    const store = this.get();
+    const attached = this._stores.get(WEBHOOK_DEFAULT_NAME);
+    if (attached === undefined) {
+      return store;
+    }
+    attached.opened ??= store.open().catch((e: unknown) => {
+      attached.opened = undefined;
+      throw e;
+    });
+    await attached.opened;
+    return store;
+  }
+
+  checkMemory(): void {
+    this._isChecked = true;
+    const attached = this._stores.get(WEBHOOK_DEFAULT_NAME);
+    if (attached?.isMemory === true) {
+      this._checkMemory(WEBHOOK_DEFAULT_NAME, attached);
+    }
+  }
+
+  onMain(callback: (() => void) | undefined): void {
+    this._onMain = callback;
+  }
+
   $testReset(): void {
-    this._store = undefined;
-    this._opened = undefined;
+    this._stores.clear();
+    this._isChecked = false;
+  }
+
+  /** `docs/stores.md` of leyyo/common-mono: a warning in `development` and `test`, a reason elsewhere. */
+  private _checkMemory(name: string, attached: Attached): void {
+    const environment = deployment.environment;
+    if (environment === 'development' || environment === 'test') {
+      developerWarnings.warn(
+        'leyyo.webhook.memory',
+        `The store ${name} of webhooks keeps its records in memory`,
+        {
+          name,
+          hint: 'A memory store keeps the endpoints, messages and deliveries of one pod and loses them when the pod dies; outside development and test it needs a reason.',
+          fix: `Attach a store: WebhookRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/webhook-records.`,
+        },
+      );
+      return;
+    }
+    const reason = attached.options.memory?.reason ?? config.get(WebhookMemoryConfig).reason;
+    if (reason === undefined || reason.trim() === '') {
+      throw new DeveloperError(
+        'leyyo.webhook.memory-refused',
+        `The store ${name} of webhooks would keep its records in memory in ${environment}`,
+        {
+          name,
+          environment,
+          hint: 'A memory store loses the endpoints, messages and deliveries it holds when the pod dies, and every pod keeps its own, so it runs outside development and test only with a stated reason.',
+          fix: `Attach a store (WebhookRecords.create('${name}').configure({ store: 'main' }).attach()), or state why memory is fine: webhooks.attachMemory('${name}', { memory: { reason: '...' } }) or WEBHOOK_MEMORY_REASON.`,
+        },
+      );
+    }
+    developerWarnings.warn(
+      'leyyo.webhook.memory.exception',
+      `The store ${name} of webhooks keeps its records in memory in ${environment}`,
+      { name, environment, reason },
+    );
   }
 }
 
-/** The store of webhooks. */
+/** The stores of webhooks. */
 export const webhookStoreHolder: WebhookStoreHolder = new WebhookStoreHolderImpl();

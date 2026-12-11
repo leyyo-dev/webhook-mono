@@ -26,7 +26,7 @@ import {
 /** The namespace of the collections: the tables are `{prefix}webhook_endpoints` and so on. */
 export const WEBHOOK_RECORDS_NAMESPACE = 'webhook';
 
-/** Options of `recordsWebhookStore`. */
+/** Options of the records webhook store (`WebhookRecords.configure`). */
 export interface RecordsWebhookStoreOptions {
   /** The record store the records live in, by name; `main` when left out. */
   readonly store?: string;
@@ -542,8 +542,8 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
 }
 
 /**
- * A new store of webhooks on the system records of a record store:
- * `webhooks.use(recordsWebhookStore({ store: 'main' }))`. The schema steps `webhook` and
+ * A new store of webhooks on the system records of a record store; `WebhookRecords.attach()`
+ * makes it, tests call it directly. The schema steps `webhook` and
  * `records.webhook.{store}` of `@leyyo/core` make its collections (`leyyo run core.schema`); in
  * development and test the start does (`schemaSteps.isOnStart`).
  * @throws {DeveloperError} `leyyo.record.invalid-name` for a configured table prefix that

@@ -1,4 +1,6 @@
 import {
+  backgroundWork,
+  BaseError,
   config,
   DeveloperError,
   logger,
@@ -20,9 +22,14 @@ import type {
   WebhookMessageRecord,
   WebhookStore,
 } from './store.ts';
+import { memoryWebhookStore } from './testing/memory.ts';
 import { webhookIds } from './webhook-ids.ts';
 import { webhookSender, type SendRound } from './webhook-sender.ts';
-import { webhookStoreHolder } from './webhook-store-holder.ts';
+import {
+  webhookStoreHolder,
+  WEBHOOK_DEFAULT_NAME,
+  type WebhookAttachOptions,
+} from './webhook-store-holder.ts';
 import { WebhookSettings } from './webhook.settings.ts';
 
 /** What `emit` takes. */
@@ -69,10 +76,33 @@ const log = logger.named('leyyo.webhook.Webhooks');
 /** The messages of the process and their deliveries. */
 export interface Webhooks {
   /**
-   * The store everything is kept in; the application gives it once, before the start.
-   * @throws {DeveloperError} `leyyo.webhook.store-set`.
+   * Adds a store by name; the setups of the store packages call it
+   * (`WebhookRecords.create().configure({ store: 'main' }).attach()` of `@leyyo/webhook-records`).
+   * Webhooks run on `main`; attached after the start, it starts the sender. Only the application
+   * attaches.
+   * @throws {DeveloperError} `leyyo.webhook.name-taken` for a name attached before;
+   * `leyyo.webhook.invalid-name` for a name that is not kebab-case.
    */
-  use(store: WebhookStore): void;
+  attach(name: string, store: WebhookStore, options?: WebhookAttachOptions): WebhookStore;
+  /**
+   * Adds a memory store (one pod, lost on restart): with a developer warning in `development` and
+   * `test`, elsewhere refused at the start unless a reason is given (`memory: { reason }`,
+   * `WEBHOOK_MEMORY_REASON`). Without an attached `main` the first call that needs it makes one so.
+   * @throws {DeveloperError} The errors of `attach`, `leyyo.webhook.memory-refused`.
+   */
+  attachMemory(name?: string, options?: WebhookAttachOptions): WebhookStore;
+  /**
+   * The store of a name (`main` by default). Without an attached `main`, a memory one is made for
+   * it (`attachMemory`).
+   * @throws {DeveloperError} `leyyo.webhook.unknown` for another name never attached;
+   * `leyyo.webhook.memory-refused` when the memory `main` is made after the start outside
+   * `development` and `test` without a reason.
+   */
+  get(name?: string): WebhookStore;
+  /** The store of a name, or `undefined`; makes none. */
+  find(name?: string): WebhookStore | undefined;
+  /** The names of the attached stores. */
+  readonly names: readonly string[];
   /** Attaches a hook (`WebhookHook`); only the application attaches. */
   hook(hook: WebhookHook | HookTransport): void;
   /**
@@ -132,19 +162,53 @@ export interface Webhooks {
    * signatures with the id of their endpoint; none without the keys.
    */
   publicKeys(): readonly string[];
-  /** Whether a store was given. */
+  /** Whether the store `main` is attached (a memory one made by a call counts). */
   readonly isConfigured: boolean;
-  /** Only for tests: forgets the store and the hooks, and stops the sender. */
+  /** Only for tests: forgets the stores and the hooks, and stops the sender. */
   $testReset(): void;
 }
 
 class WebhooksImpl implements Webhooks {
+  /** Set by `start()`, also without a store: a `main` attached later starts the sender. */
+  private _isStartRequested = false;
+
+  constructor() {
+    webhookStoreHolder.onMain(() => {
+      if (this._isStartRequested && !webhookSender.isStarted) {
+        backgroundWork.defer(
+          this._startSender().catch((e: unknown) => {
+            log.error(
+              'the sender of a store attached after the start could not start',
+              BaseError.cast(e),
+            );
+          }),
+        );
+      }
+    });
+  }
+
   get isConfigured(): boolean {
     return webhookStoreHolder.isConfigured;
   }
 
-  use(store: WebhookStore): void {
-    webhookStoreHolder.use(store, webhookSender.isStarted);
+  get names(): readonly string[] {
+    return webhookStoreHolder.names;
+  }
+
+  attach(name: string, store: WebhookStore, options: WebhookAttachOptions = {}): WebhookStore {
+    return webhookStoreHolder.attach(name, store, options, false);
+  }
+
+  attachMemory(name = WEBHOOK_DEFAULT_NAME, options: WebhookAttachOptions = {}): WebhookStore {
+    return webhookStoreHolder.attach(name, memoryWebhookStore(), options, true);
+  }
+
+  get(name?: string): WebhookStore {
+    return webhookStoreHolder.get(name);
+  }
+
+  find(name?: string): WebhookStore | undefined {
+    return webhookStoreHolder.find(name);
   }
 
   hook(hook: WebhookHook | HookTransport): void {
@@ -262,10 +326,37 @@ class WebhooksImpl implements Webhooks {
   }
 
   async start(): Promise<void> {
-    const store = webhookStoreHolder.current;
-    if (store === undefined || webhookSender.isStarted) {
+    this._isStartRequested = true;
+    // A memory store attached before the start is checked here; one made later when it is made.
+    webhookStoreHolder.checkMemory();
+    if (webhookStoreHolder.current === undefined || webhookSender.isStarted) {
       return;
     }
+    await this._startSender();
+  }
+
+  stop(): Promise<void> {
+    this._isStartRequested = false;
+    return webhookSender.stop();
+  }
+
+  async planSchema(): Promise<readonly string[]> {
+    return (await webhookStoreHolder.current?.planSchema?.()) ?? [];
+  }
+
+  async applySchema(): Promise<void> {
+    await webhookStoreHolder.current?.applySchema?.();
+  }
+
+  $testReset(): void {
+    this._isStartRequested = false;
+    webhookSender.$testReset();
+    webhookStoreHolder.$testReset();
+  }
+
+  /** Makes the schema where the config says so, opens the store `main` and starts the sender. */
+  private async _startSender(): Promise<void> {
+    const store = webhookStoreHolder.get();
     // Only a store with a schema of its own asks the config, so a store of a test needs none.
     if (
       store.applySchema !== undefined &&
@@ -279,23 +370,6 @@ class WebhooksImpl implements Webhooks {
       store: store.name,
       isTimed: settings.get(WebhookSettings).isTimed,
     });
-  }
-
-  stop(): Promise<void> {
-    return webhookSender.stop();
-  }
-
-  async planSchema(): Promise<readonly string[]> {
-    return (await webhookStoreHolder.current?.planSchema?.()) ?? [];
-  }
-
-  async applySchema(): Promise<void> {
-    await webhookStoreHolder.current?.applySchema?.();
-  }
-
-  $testReset(): void {
-    webhookSender.$testReset();
-    webhookStoreHolder.$testReset();
   }
 
   /** The body of a message: the envelope of the spec as JSON. */
