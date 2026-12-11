@@ -274,21 +274,25 @@ class WebhookSenderImpl implements WebhookSender {
     if (!this._isStarted) {
       return;
     }
-    this._cancelNext = backgroundWork.retryLater('leyyo.webhook.WebhookSender.round', ms, () => {
-      const options = settings.get(WebhookSettings);
-      const round = this.runDue()
-        .then((done) => {
-          const count = Object.values(done).reduce((sum, i) => sum + i, 0);
-          this._next(count >= Math.max(1, options.batchSize) ? 0 : options.intervalMs);
-        })
-        .catch((e: unknown) => {
-          log.warn('a round of webhooks failed; the next one tries again', e);
-          this._next(options.intervalMs);
-        });
-      this._round = round;
-      backgroundWork.defer(round);
-      return round;
-    });
+    this._cancelNext = backgroundWork.retryLater(
+      'leyyo.webhook.WebhookSender.round',
+      ms,
+      () => {
+        const options = settings.get(WebhookSettings);
+        const round = this.runDue()
+          .then((done) => {
+            const count = Object.values(done).reduce((sum, i) => sum + i, 0);
+            this._next(count >= Math.max(1, options.batchSize) ? 0 : options.intervalMs);
+          })
+          .catch((e: unknown) => {
+            log.warn('a round of webhooks failed; the next one tries again', e);
+            this._next(options.intervalMs);
+          });
+        this._round = round;
+        return round;
+      },
+      { isPending: true },
+    );
   }
 
   /** Removes old attempts every 10 minutes. */

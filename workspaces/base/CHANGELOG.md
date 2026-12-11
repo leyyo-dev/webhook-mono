@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17 (2026-12-11)
+
+use backgroundWork's { isPending } instead of deferring the run by hand (common-1567)
+
 ## 0.1.16 (2026-12-11)
 
 webhook: WebhookRecords, receiver records, types without core
