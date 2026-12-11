@@ -1,0 +1,12 @@
+{
+  "leyyo.webhook.signature.WebhookHeaderAbsentError": "2.0.0",
+  "leyyo.webhook.signature.WebhookScheme": "2.0.0",
+  "leyyo.webhook.signature.WebhookScheme#github": "2.0.0",
+  "leyyo.webhook.signature.WebhookScheme#qstash": "2.0.0",
+  "leyyo.webhook.signature.WebhookScheme#shopify": "2.0.0",
+  "leyyo.webhook.signature.WebhookScheme#slack": "2.0.0",
+  "leyyo.webhook.signature.WebhookScheme#standard": "2.0.0",
+  "leyyo.webhook.signature.WebhookScheme#stripe": "2.0.0",
+  "leyyo.webhook.signature.WebhookSignatureInvalidError": "2.0.0",
+  "leyyo.webhook.signature.WebhookTimestampStaleError": "2.0.0"
+}

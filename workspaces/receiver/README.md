@@ -162,7 +162,10 @@ WebhookReceiverRecords.create().configure({ store: 'main' }).attach(); // shared
   A memory store is a developer warning in `development` and `test`
   (`leyyo.webhook.receiver.memory`); elsewhere it stops the start
   (`leyyo.webhook.receiver.memory-refused`) unless a reason is given: `memory: { reason }` or
-  `WEBHOOK_RECEIVER_MEMORY_REASON` (webhook-t169, webhook-t170).
+  `WEBHOOK_RECEIVER_MEMORY_REASON` (webhook-t169, webhook-t170). The check runs after every
+  `@OnReady` hook, as a ready hook may still attach the store; so a ready hook that fails first
+  (a server not reached) stops the start before it. Attach the stores in the setup, or give the
+  reason, before the first deploy outside `development` and `test`.
 - A taken name is `leyyo.webhook.receiver.name-taken`, a name that is not kebab-case
   `leyyo.webhook.receiver.invalid-name`, an `ids` that is no name
   `leyyo.webhook.receiver.invalid-ids`.
