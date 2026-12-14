@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/webhook-testing",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "The shared tests of the webhook packages of the Leyyo platform, on Vitest (webhookStoreSuite): a dev dependency of their tests, never of production code",
   "keywords": [
     "leyyo",
     "webhook",
     "testing",
     "stable",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
@@ -33,7 +34,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
