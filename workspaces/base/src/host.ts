@@ -3,7 +3,7 @@ import {
   Injectable,
   OnBootstrap,
   OnDrain,
-  OnReady,
+  OnServe,
   OnShutdown,
   scheduledRounds,
   settings,
@@ -54,8 +54,11 @@ export class WebhookHost {
     }
   }
 
-  /** Opens the store, checks the HTTP client and starts the sender. */
-  @OnReady()
+  /**
+   * Opens the store, checks the HTTP client and starts the sender, once the checks of the start
+   * passed (common-1774): a start that fails them never sends.
+   */
+  @OnServe()
   async start(): Promise<void> {
     if (webhooks.isConfigured) {
       drainNeeds.need('webhook', DRAIN_MS);

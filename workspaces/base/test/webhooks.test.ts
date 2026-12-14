@@ -5,10 +5,12 @@ import {
   backgroundWork,
   config,
   type DeveloperError,
+  Injectable,
   metricFactory,
   type MetricBackend,
   type MetricLabels,
   type MetricSpec,
+  OnVerify,
   provider,
   scheduledRounds,
   settings,
@@ -713,6 +715,24 @@ describe('endpoints', () => {
 });
 
 describe('lifecycle', () => {
+  test('[webhook-t175] a start that fails its checks never starts the sender: it starts in @OnServe', async () => {
+    const start = vi.spyOn(webhooks, 'start');
+    onTestFinished(() => {
+      start.mockRestore();
+    });
+
+    @Injectable()
+    class Refused {
+      @OnVerify()
+      check(): void {
+        throw new Error('injected verify failure');
+      }
+    }
+
+    await assert.rejects(testTool.lifecycle([WebhookHost, Refused]).start());
+    assert.equal(start.mock.calls.length, 0);
+  });
+
   test('[webhook-t56] the host starts the timer of the sender and stops it', async () => {
     vi.useRealTimers();
     await endpointFor();

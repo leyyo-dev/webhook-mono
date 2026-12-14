@@ -87,6 +87,7 @@ export interface VerifiedWebhook {
  * SHA-256 of `{endpointId}.{id}.{timestamp}.{body}` with a key pair (`whsk_` / `whpk_`). Any
  * receiver using a library of the spec (Svix, Resend, ...) checks what `sign` gives, and `verify`
  * checks what they send.
+ * @see Standard Webhooks v1
  * @see https://www.standardwebhooks.com
  */
 export interface WebhookSignature {

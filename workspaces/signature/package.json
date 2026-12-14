@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-signature",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "Signing and verifying webhooks by the Standard Webhooks spec, and the HMAC helpers of provider schemes",
   "keywords": [
     "leyyo",

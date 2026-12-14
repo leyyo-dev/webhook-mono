@@ -17,9 +17,15 @@ const PUBLIC_KEY_PREFIX = 'whpk_';
 const SECRET_BYTES = 32;
 const ED25519_BYTES = 32;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-/** The DER of a PKCS #8 ed25519 private key before its 32-byte seed (RFC 8410). */
+/**
+ * The DER of a PKCS #8 ed25519 private key before its 32-byte seed (RFC 8410).
+ * @see RFC 8410 7
+ */
 const PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
-/** The DER of an SPKI ed25519 public key before its 32 bytes (RFC 8410). */
+/**
+ * The DER of an SPKI ed25519 public key before its 32 bytes (RFC 8410).
+ * @see RFC 8410 4
+ */
 const SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 /** A key of a list given to `sign` or `verify`, by its kind. */

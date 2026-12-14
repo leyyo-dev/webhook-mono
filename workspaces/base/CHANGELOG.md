@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18 (2026-12-14)
+
+Start the webhook sender in @OnServe, after the checks of the start (common-1774); name the standards with @see tags (common-155)
+
 ## 0.1.17 (2026-12-11)
 
 use backgroundWork's { isPending } instead of deferring the run by hand (common-1567)

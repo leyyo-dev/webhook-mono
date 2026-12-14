@@ -380,7 +380,10 @@ class WebhookSenderImpl implements WebhookSender {
     }
   }
 
-  /** Calls the receiver once and writes the try. */
+  /**
+   * Calls the receiver once, signed with the endpoint's secrets and keys, and writes the try.
+   * @see Standard Webhooks v1
+   */
   private async _try(state: RoundState, input: TryInput): Promise<DeliveryOutcome> {
     const { at, options } = state;
     const { delivery, endpoint, message, url, secrets } = input;
