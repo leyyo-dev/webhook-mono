@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11 (2026-12-23)
+
+tests: suites against real servers record their run with vitestKit.useRealRun (site-33)
+
 ## 0.1.10 (2026-12-11)
 
 webhook: WebhookRecords, receiver records, types without core
