@@ -258,6 +258,16 @@ metadata service, the cluster's services, localhost.
   `webhookSchemes.verify` before the other checks and the input pipeline, so a forged call is
   refused (401) before anything reads it. `secrets` may be a function, read on every call, so a
   secret from config changes without a restart.
+- With `@leyyo/security` (2026-12-23, nvl-t291 and nvl-t1005 of the comparison repo): the
+  signature authenticates the sender, and the route has no user. The tags are the contract
+  (webhook-t180): `security` makes the route count as secured for the HTTP server,
+  `secures-itself` tells `@leyyo/core` that no security layer is missing and `@leyyo/security`
+  (later than 2.0.48) that the rule needs no `@Authenticate`; up to 2.0.48 its start check took the
+  rule for one on an authenticated user and stopped the start
+  (`leyyo.security.auth.no-authentication`), with `@Public()` and without. The defect was in
+  `@leyyo/security`; nothing changed here but the README, which now says when `@Public()` is
+  needed (an application that authenticates every route) and that it never drops the signature
+  check.
 - A message runs once by a key the signature fixes (`key` of `webhookSchemes.verify`, 2026-12-02,
   review 21-02): `standard` by `webhook-id` (signed); `github`, `shopify`, `stripe` and `slack` by
   the SHA-256 of the signature that matched (as computed, so another spelling of it is refused,

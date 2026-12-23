@@ -7,6 +7,7 @@ import {
   Input,
   Output,
   provider,
+  registry,
   type DeveloperError,
   developerWarnings,
 } from '@leyyo/core';
@@ -255,6 +256,15 @@ afterAll(async () => {
 });
 
 describe('@VerifyWebhook', () => {
+  test('[webhook-t180] its definition says the route is secured, by itself and on a route only: the tags a security layer reads to ask for no @Authenticate', () => {
+    // `security`: the route counts as secured for the HTTP server. `secures-itself`: no security
+    // layer is missing (@leyyo/core) and no user is asked for at start (@leyyo/security).
+    const tags = registry.get(VerifyWebhook).tags;
+    for (const tag of ['security', 'secures-itself', 'route-only']) {
+      assert.ok(tags.includes(tag), tag);
+    }
+  });
+
   test('[webhook-t120] a signed call reaches the handler with the body as it was sent', async () => {
     const body = '{ "type" : "invoices.paid",\n "data": {"id": 1} }';
     const answer = await post('/standard', body, signed('msg_t120', body));

@@ -78,10 +78,28 @@ class HooksApi {
   HTTP, or multipart) is refused the same way.
 - `secrets` is a list, or a function read on every call, so a secret from config changes without a
   restart. Give two during a rotation; any of them may match.
-- It is the route's security (tags `security` and `secures-itself`): the route needs no other, and
-  an application without a security provider gets no `leyyo.core.security.none` for it
-  (`@leyyo/core` 2.0.102 or later). On an application that
-  secures every route, put `@Public()` of `@leyyo/security` next to it.
+- It is the route's security (tags `security` and `secures-itself`): the signature authenticates
+  the sender of the call, and the route has no user. The route needs no other security, and an
+  application without a security provider gets no `leyyo.core.security.none` for it
+  (`@leyyo/core` 2.0.102 or later).
+- With `@leyyo/security`: the route starts as it is, with or without `@Public()`
+  (a `@leyyo/security` later than 2.0.48; up to 2.0.48 the start stopped with
+  `leyyo.security.auth.no-authentication` either way). On an application that authenticates every
+  route (`pipeline.use(registry.get(Authenticate))`, or `@Authenticate()` on the controller), put
+  `@Public()` of `@leyyo/security` next to it: it drops the `@Authenticate` of the application and
+  the controller, never `@VerifyWebhook`, so the signature is still checked. Without `@Public()`
+  there, the route asks for a user too, and the sender, which only signs, gets 401.
+
+  ```ts
+  @Post('/github')
+  @Public()
+  @VerifyWebhook({ scheme: 'github', secrets: () => [config.get(HooksConfig).githubSecret] })
+  @Input(PushEventDto)
+  @Output('undefined')
+  @Status(204)
+  github(input: PushEventDto): void {}
+  ```
+
 - The route returns nothing (`@Output('undefined')`): a repeat of a handled message answers
   without a body.
 - It promises a 24-hour dedupe (`keepMs`), not a replay guard: **handlers must be idempotent.**

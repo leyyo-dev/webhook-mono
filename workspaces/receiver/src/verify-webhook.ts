@@ -213,7 +213,10 @@ const def = defineInterceptor<VerifyWebhookOptions>({
  * signature fixes: a repeat of a handled message is answered without running the handler, one
  * still running answers 409 (`WebhookInProgressError`), and a failed handler frees the key for the
  * next try. A dedupe, not a replay guard: GitHub and Shopify sign no time, so the same call passes
- * again after `keepMs`; handlers must be idempotent. It is the route's security (tag `security`); on an application with security for every
- * route, put `@Public()` next to it. The route returns nothing: a repeat answers without a body.
+ * again after `keepMs`; handlers must be idempotent. It is the route's security (tags `security`
+ * and `secures-itself`): the signature authenticates the sender, and the route has no user. On an
+ * application that authenticates every route, put `@Public()` of `@leyyo/security` next to it,
+ * which drops that `@Authenticate` and never this check. The route returns nothing: a repeat
+ * answers without a body.
  */
 export const VerifyWebhook = def.factory((options: VerifyWebhookOptions) => def.decorate(options));

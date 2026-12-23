@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12 (2026-12-23)
+
+a rule that secures its route by itself is no caller rule: a signed webhook starts under @leyyo/security (nvl-t1005)
+
 ## 0.1.11 (2026-12-23)
 
 the memory reason: a blank option no longer hides the variable, and the first use checks a store that no start checked (prd.12)
