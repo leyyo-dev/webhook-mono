@@ -100,6 +100,13 @@ class HooksApi {
   github(input: PushEventDto): void {}
   ```
 
+  With `@VerifyWebhook(...)` on the controller (every route of it takes the same sender),
+  `@Public()` goes on the controller or on a method, with the same result: the rule on the
+  controller stays under a method's `@Public()` (`@leyyo/core` 2.0.277 or later; before, the
+  method's `@Public()` dropped it and that route was open). Only the user is not asked for; a call
+  without a right signature is still 401. `@Skip(VerifyWebhook)` is refused at start, so a route
+  that must be open goes into another controller.
+
 - The route returns nothing (`@Output('undefined')`): a repeat of a handled message answers
   without a body.
 - It promises a 24-hour dedupe (`keepMs`), not a replay guard: **handlers must be idempotent.**

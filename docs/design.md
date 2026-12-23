@@ -268,6 +268,13 @@ metadata service, the cluster's services, localhost.
   `@leyyo/security`; nothing changed here but the README, which now says when `@Public()` is
   needed (an application that authenticates every route) and that it never drops the signature
   check.
+- `@VerifyWebhook` on a controller under a method's `@Public()` (2026-12-24, `@leyyo/core`
+  2.0.277): an opener drops the rules that ask for a caller of the levels above it and never a
+  rule tagged `secures-itself`, whatever level it was put on. Before, the method's `@Public()`
+  dropped the controller's `@VerifyWebhook` and the route was silently open. Nothing changed in
+  this package but its floor of `@leyyo/core` (`^2.0.277`), the README and the tests that pin it
+  with the real decorator and a stand-in of the opener (webhook-t181 on the controller,
+  webhook-t182 beside the rule on the route).
 - A message runs once by a key the signature fixes (`key` of `webhookSchemes.verify`, 2026-12-02,
   review 21-02): `standard` by `webhook-id` (signed); `github`, `shopify`, `stripe` and `slack` by
   the SHA-256 of the signature that matched (as computed, so another spelling of it is refused,

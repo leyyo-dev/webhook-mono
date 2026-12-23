@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13 (2026-12-24)
+
+a self-securing rule on a controller stays under a method's @Public (core 2.0.277)
+
 ## 0.1.12 (2026-12-23)
 
 a rule that secures its route by itself is no caller rule: a signed webhook starts under @leyyo/security (nvl-t1005)

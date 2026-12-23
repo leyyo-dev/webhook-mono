@@ -216,7 +216,8 @@ const def = defineInterceptor<VerifyWebhookOptions>({
  * again after `keepMs`; handlers must be idempotent. It is the route's security (tags `security`
  * and `secures-itself`): the signature authenticates the sender, and the route has no user. On an
  * application that authenticates every route, put `@Public()` of `@leyyo/security` next to it,
- * which drops that `@Authenticate` and never this check. The route returns nothing: a repeat
+ * which drops that `@Authenticate` and never this check; put on a controller, it stays under a
+ * method's `@Public()` too (`@leyyo/core` 2.0.277 or later). The route returns nothing: a repeat
  * answers without a body.
  */
 export const VerifyWebhook = def.factory((options: VerifyWebhookOptions) => def.decorate(options));
