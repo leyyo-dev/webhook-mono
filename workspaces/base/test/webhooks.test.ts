@@ -15,6 +15,7 @@ import {
   scheduledRounds,
   settings,
   testResets,
+  developerWarnings,
 } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { HttpClientAddressRefusedError, HttpClientNetworkError } from '@leyyo/http';
@@ -871,6 +872,76 @@ describe('lifecycle', () => {
       'leyyo.webhook.memory-refused',
     );
     assert.equal(webhooks.find(), undefined, 'a refused main is not kept');
+  });
+
+  test('[webhook-t178] in a process that never starts its webhooks the first call checks the memory main: refused without a reason and nothing kept, logged once with one', async () => {
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+      vi.unstubAllEnvs();
+    });
+    const logged = (): (Record<string, unknown> | undefined)[] =>
+      warned.mock.calls.filter((c) => c[0] === 'leyyo.webhook.memory.exception').map((c) => c[2]);
+    // An attached memory main, with the config loaded and no reason.
+    webhooks.$testReset();
+    const bare = webhooks.attachMemory();
+    for (const use of [() => endpointFor(), () => webhooks.emit(paid())]) {
+      assert.equal(await testTool.rejectionCodeOf(use()), 'leyyo.webhook.memory-refused');
+    }
+    assert.deepEqual(await bare.endpointsOf('org-1'), [], 'nothing is kept');
+    // The main a call would make.
+    webhooks.$testReset();
+    assert.equal(await testTool.rejectionCodeOf(endpointFor()), 'leyyo.webhook.memory-refused');
+    assert.equal(webhooks.find(), undefined, 'a refused main is not kept');
+    // Before the config stage the variable cannot be read: nothing is decided yet.
+    config.$testReset();
+    webhooks.attachMemory();
+    assert.equal(await webhooks.findMessage('none'), undefined);
+    assert.deepEqual(logged(), []);
+
+    config.load({ sources: [testTool.source({ PROTECT_MASTER_KEYS: masterKey })] });
+    webhooks.$testReset();
+    const stated = webhooks.attachMemory('main', { memory: { reason: 'one pod' } });
+    await endpointFor();
+    await webhooks.emit(paid());
+    await webhooks.emit(paid(2));
+    assert.equal((await stated.endpointsOf('org-1')).length, 1);
+    assert.deepEqual(
+      logged().map((i) => i?.['reason']),
+      ['one pod'],
+    );
+    assert.match(String(logged()[0]?.['hint']), /taken as given and cannot be checked/);
+  });
+
+  test('[webhook-t176] an empty reason of the option never hides the variable: the memory store runs and is logged once with the reason of the variable', async () => {
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({
+          PROTECT_MASTER_KEYS: masterKey,
+          WEBHOOK_MEMORY_REASON: 'a preview deploy',
+        }),
+      ],
+    });
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    webhooks.$testReset();
+    webhooks.attachMemory('main', { memory: { reason: ' ' } });
+    await webhooks.start();
+    await webhooks.stop();
+    assert.deepEqual(
+      warned.mock.calls
+        .filter((c) => c[0] === 'leyyo.webhook.memory.exception')
+        .map((c) => c[2]?.['reason']),
+      ['a preview deploy'],
+    );
   });
 
   test('[webhook-t59] a store that fails to open is opened again by the next call', async () => {

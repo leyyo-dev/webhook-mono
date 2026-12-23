@@ -74,7 +74,9 @@ Webhooks keep their stores by name and run on `main` (`docs/stores.md` of leyyo/
   it is a developer warning (`leyyo.webhook.memory`); elsewhere a memory store is refused at the
   start, and a memory `main` made by a call after the start fails that call
   (`leyyo.webhook.memory-refused`), unless a reason is given: `memory: { reason }` or
-  `WEBHOOK_MEMORY_REASON` (webhook-t166, webhook-t167).
+  `WEBHOOK_MEMORY_REASON` (webhook-t166, webhook-t167). In a process that never starts its
+  webhooks the first call that needs the store checks it instead (webhook-t178); either way a
+  store is checked and logged once.
 
 `WebhookHost` starts the sender when the application gets ready and stops it when it drains. The
 rounds of the sender's timer are deferred work of `backgroundWork` (`@leyyo/core`), so the stop of

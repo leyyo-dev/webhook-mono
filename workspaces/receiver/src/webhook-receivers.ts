@@ -28,8 +28,9 @@ export interface WebhookReceivers {
    * The store of a name (`main` by default). Without an attached `main`, a memory one is made for
    * it (`attachMemory`).
    * @throws {DeveloperError} `leyyo.webhook.receiver.unknown` for another name never attached;
-   * `leyyo.webhook.receiver.memory-refused` when the memory `main` is made after the start
-   * outside `development` and `test` without a reason.
+   * `leyyo.webhook.receiver.memory-refused` outside `development` and `test` without a reason:
+   * for a memory `main` made here (it is not kept), and for a memory store no start checked yet
+   * (a process that never starts `WebhookReceiverHost`: its first call checks, once).
    */
   get(name?: string): WebhookIdStore;
   /** The store of a name, or `undefined`; makes none. */
@@ -78,6 +79,8 @@ interface Attached {
   readonly store: WebhookIdStore;
   readonly options: WebhookReceiverAttachOptions;
   readonly isMemory: boolean;
+  /** Whether a memory store passed the check against the environment: checked, and logged, once. */
+  isChecked: boolean;
   isOpened: boolean;
 }
 
@@ -99,6 +102,11 @@ class WebhookReceiversImpl implements WebhookReceivers {
   get(name = WEBHOOK_RECEIVER_DEFAULT_NAME): WebhookIdStore {
     const found = this._stores.get(name);
     if (found !== undefined) {
+      if (found.isMemory && !found.isChecked) {
+        // A process that never starts `WebhookReceiverHost` has no start to fail at: the first
+        // call that asks for the store checks it.
+        this._checkMemory(name, found);
+      }
       return found.store;
     }
     if (name !== WEBHOOK_RECEIVER_DEFAULT_NAME) {
@@ -112,7 +120,18 @@ class WebhookReceiversImpl implements WebhookReceivers {
         },
       );
     }
-    return this.attachMemory(name);
+    // The memory `main` made by its first call: checked before it is kept, so a refused one fails
+    // the call that made it and keeps nothing. A memory store needs no opening.
+    const made: Attached = {
+      store: memoryWebhookIdStore(),
+      options: {},
+      isMemory: true,
+      isChecked: false,
+      isOpened: false,
+    };
+    this._checkMemory(name, made);
+    this._stores.set(name, made);
+    return made.store;
   }
 
   find(name = WEBHOOK_RECEIVER_DEFAULT_NAME): WebhookIdStore | undefined {
@@ -193,7 +212,7 @@ class WebhookReceiversImpl implements WebhookReceivers {
         },
       );
     }
-    const attached: Attached = { store, options, isMemory, isOpened: false };
+    const attached: Attached = { store, options, isMemory, isChecked: false, isOpened: false };
     if (isMemory && this._isOpened) {
       // Made after the start (a memory `main` made by its first call): checked here, so a refused
       // one fails the call that made it and is never kept. A memory store needs no opening.
@@ -204,8 +223,15 @@ class WebhookReceiversImpl implements WebhookReceivers {
     return store;
   }
 
-  /** `docs/stores.md` of leyyo/common-mono: a warning in `development` and `test`, a reason elsewhere. */
+  /**
+   * `docs/stores.md` of leyyo/common-mono: a warning in `development` and `test`, a reason
+   * elsewhere. Each store is checked, and logged, once, whichever comes first: the start or the
+   * first call that asks for it.
+   */
   private _checkMemory(name: string, attached: Attached): void {
+    if (attached.isChecked) {
+      return;
+    }
     const environment = deployment.environment;
     if (environment === 'development' || environment === 'test') {
       developerWarnings.warn(
@@ -217,11 +243,20 @@ class WebhookReceiversImpl implements WebhookReceivers {
           fix: `Attach a store: WebhookReceiverRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/webhook-receiver-records.`,
         },
       );
+      attached.isChecked = true;
       return;
     }
-    const reason =
-      attached.options.memory?.reason ?? config.get(WebhookReceiverMemoryConfig).reason;
-    if (reason === undefined || reason.trim() === '') {
+    if (!config.isLoaded) {
+      // A call before the config stage: the variable cannot be read yet, so the check waits for
+      // the start or for the first call after it.
+      return;
+    }
+    // The option first, the variable second; an empty text of one never hides the other.
+    const reason = [
+      attached.options.memory?.reason,
+      config.get(WebhookReceiverMemoryConfig).reason,
+    ].find((i) => typeof i === 'string' && i.trim() !== '');
+    if (reason === undefined) {
       throw new DeveloperError(
         'leyyo.webhook.receiver.memory-refused',
         `The store ${name} of webhook ids would keep them in memory in ${environment}`,
@@ -229,15 +264,21 @@ class WebhookReceiversImpl implements WebhookReceivers {
           name,
           environment,
           hint: 'A memory store keeps the ids of one pod: with several pods a message may run once per pod, so it runs outside development and test only with a stated reason.',
-          fix: `Attach a store (WebhookReceiverRecords.create('${name}').configure({ store: 'main' }).attach()), or state why memory is fine: webhookReceivers.attachMemory('${name}', { memory: { reason: '...' } }) or WEBHOOK_RECEIVER_MEMORY_REASON.`,
+          fix: `For an application that runs one pod, state why memory is fine; one line is enough:\nWEBHOOK_RECEIVER_MEMORY_REASON='one pod'\n(or webhookReceivers.attachMemory('${name}', { memory: { reason: 'one pod' } })). With several pods, attach a shared store: WebhookReceiverRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/webhook-receiver-records.`,
         },
       );
     }
     developerWarnings.warn(
       'leyyo.webhook.receiver.memory.exception',
       `The store ${name} of webhook ids keeps them in memory in ${environment}`,
-      { name, environment, reason },
+      {
+        name,
+        environment,
+        reason,
+        hint: 'The reason is taken as given and cannot be checked. A memory store keeps the ids of one pod: with several pods a message may run once per pod, and a restart forgets them.',
+      },
     );
+    attached.isChecked = true;
   }
 }
 

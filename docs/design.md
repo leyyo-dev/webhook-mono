@@ -51,6 +51,19 @@ Why not leyyo's hooks: they are pulled by a leyyo application and carry metadata
   `WebhookRecords.create().configure({ store: 'main' }).attach()` (the store convention of
   `docs/stores.md` of leyyo/common-mono, webhook-164).
   No store on a cache: a lost delivery is an event the receiver never hears of (`g:cas.1.3`).
+- The memory stores of both sides (`webhooks.attachMemory`, `webhookReceivers.attachMemory`, and
+  the `main` a call makes) are checked against the environment at the start (`webhooks.start`,
+  `WebhookReceiverHost`). A process that never runs that start has no start to fail at, so there
+  the first call that needs the store checks it (the user, 2026-12-23): any call of `webhooks` or
+  `webhookEndpoints` on `main`, and `webhookReceivers.get(name)`, the one way a `@VerifyWebhook`
+  route gets its ids. Refused, the call fails with `…memory-refused` and keeps nothing (a `main`
+  it would have made is not kept); allowed, the line `…memory.exception` is logged then (now with
+  a `hint`). Each store is checked and logged once, whichever path comes first; a later call costs
+  one flag. A call before the config stage is not checked yet (the variable cannot be read there);
+  the start or the next call is. An empty option no longer hides the variable (before,
+  `memory: { reason: '' }` was refused although `WEBHOOK_MEMORY_REASON` or
+  `WEBHOOK_RECEIVER_MEMORY_REASON` was set). A store taken with `webhooks.get()` and written by
+  hand is not checked there.
 - No `webhook-contracts` until two backend workspaces share runtime code (`mon.2.2.5` does not apply,
   as in the other library monorepos).
 

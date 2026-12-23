@@ -20,6 +20,8 @@ interface Attached {
   readonly store: WebhookStore;
   readonly options: WebhookAttachOptions;
   readonly isMemory: boolean;
+  /** Whether a memory store passed the check against the environment: checked, and logged, once. */
+  isChecked: boolean;
   opened?: Promise<void> | undefined;
 }
 
@@ -53,13 +55,16 @@ export interface WebhookStoreHolder {
   /** The store of a name, or `undefined`; makes none. */
   find(name?: string): WebhookStore | undefined;
   /**
-   * The store `main`, opened once (a memory one made when none is attached).
+   * The store `main`, opened once (a memory one made when none is attached). A memory `main` no
+   * start checked yet is checked here first, so a process that never starts its webhooks is
+   * checked at its first call.
    * @throws {DeveloperError} `leyyo.webhook.memory-refused`.
    */
   open(): Promise<WebhookStore>;
   /**
    * Checks the memory store `main` against the environment; `webhooks.start()` calls it, so a
-   * memory store attached before the start is refused there.
+   * memory store attached before the start is refused there. Either way a store is checked, and
+   * logged, once; before the config stage the variable cannot be read and the check waits.
    * @throws {DeveloperError} `leyyo.webhook.memory-refused`.
    */
   checkMemory(): void;
@@ -118,7 +123,7 @@ class WebhookStoreHolderImpl implements WebhookStoreHolder {
         },
       );
     }
-    const attached: Attached = { store, options, isMemory };
+    const attached: Attached = { store, options, isMemory, isChecked: false };
     if (isMemory && this._isChecked) {
       // Made after the start (a memory `main` made by its first call): checked here, so a refused
       // one fails the call that made it and is never kept.
@@ -143,7 +148,18 @@ class WebhookStoreHolderImpl implements WebhookStoreHolder {
         fix: `Attach it at start, e.g. WebhookRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/webhook-records.`,
       });
     }
-    return this.attach(name, memoryWebhookStore(), {}, true);
+    // The memory `main` made by its first call: checked before it is kept, so a refused one fails
+    // the call that made it and keeps nothing.
+    const made: Attached = {
+      store: memoryWebhookStore(),
+      options: {},
+      isMemory: true,
+      isChecked: false,
+    };
+    this._checkMemory(name, made);
+    this._stores.set(name, made);
+    this._onMain?.();
+    return made.store;
   }
 
   find(name = WEBHOOK_DEFAULT_NAME): WebhookStore | undefined {
@@ -155,6 +171,11 @@ class WebhookStoreHolderImpl implements WebhookStoreHolder {
     const attached = this._stores.get(WEBHOOK_DEFAULT_NAME);
     if (attached === undefined) {
       return store;
+    }
+    if (attached.isMemory && !attached.isChecked) {
+      // A process that never starts its webhooks has no start to fail at: the first call that
+      // needs the store checks it.
+      this._checkMemory(WEBHOOK_DEFAULT_NAME, attached);
     }
     attached.opened ??= store.open().catch((e: unknown) => {
       attached.opened = undefined;
@@ -181,8 +202,15 @@ class WebhookStoreHolderImpl implements WebhookStoreHolder {
     this._isChecked = false;
   }
 
-  /** `docs/stores.md` of leyyo/common-mono: a warning in `development` and `test`, a reason elsewhere. */
+  /**
+   * `docs/stores.md` of leyyo/common-mono: a warning in `development` and `test`, a reason
+   * elsewhere. Each store is checked, and logged, once, whichever comes first: the start or the
+   * first call that needs it.
+   */
   private _checkMemory(name: string, attached: Attached): void {
+    if (attached.isChecked) {
+      return;
+    }
     const environment = deployment.environment;
     if (environment === 'development' || environment === 'test') {
       developerWarnings.warn(
@@ -194,10 +222,19 @@ class WebhookStoreHolderImpl implements WebhookStoreHolder {
           fix: `Attach a store: WebhookRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/webhook-records.`,
         },
       );
+      attached.isChecked = true;
       return;
     }
-    const reason = attached.options.memory?.reason ?? config.get(WebhookMemoryConfig).reason;
-    if (reason === undefined || reason.trim() === '') {
+    if (!config.isLoaded) {
+      // A call before the config stage: the variable cannot be read yet, so the check waits for
+      // the start or for the first call after it.
+      return;
+    }
+    // The option first, the variable second; an empty text of one never hides the other.
+    const reason = [attached.options.memory?.reason, config.get(WebhookMemoryConfig).reason].find(
+      (i) => typeof i === 'string' && i.trim() !== '',
+    );
+    if (reason === undefined) {
       throw new DeveloperError(
         'leyyo.webhook.memory-refused',
         `The store ${name} of webhooks would keep its records in memory in ${environment}`,
@@ -205,15 +242,21 @@ class WebhookStoreHolderImpl implements WebhookStoreHolder {
           name,
           environment,
           hint: 'A memory store loses the endpoints, messages and deliveries it holds when the pod dies, and every pod keeps its own, so it runs outside development and test only with a stated reason.',
-          fix: `Attach a store (WebhookRecords.create('${name}').configure({ store: 'main' }).attach()), or state why memory is fine: webhooks.attachMemory('${name}', { memory: { reason: '...' } }) or WEBHOOK_MEMORY_REASON.`,
+          fix: `For an application that runs one pod, state why memory is fine; one line is enough:\nWEBHOOK_MEMORY_REASON='one pod'\n(or webhooks.attachMemory('${name}', { memory: { reason: 'one pod' } })). With several pods, attach a shared store: WebhookRecords.create('${name}').configure({ store: 'main' }).attach() of @leyyo/webhook-records.`,
         },
       );
     }
     developerWarnings.warn(
       'leyyo.webhook.memory.exception',
       `The store ${name} of webhooks keeps its records in memory in ${environment}`,
-      { name, environment, reason },
+      {
+        name,
+        environment,
+        reason,
+        hint: 'The reason is taken as given and cannot be checked. A memory store loses the endpoints, messages and deliveries it holds when the pod dies, and every pod keeps its own.',
+      },
     );
+    attached.isChecked = true;
   }
 }
 

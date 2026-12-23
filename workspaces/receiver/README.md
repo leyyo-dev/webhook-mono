@@ -165,7 +165,9 @@ WebhookReceiverRecords.create().configure({ store: 'main' }).attach(); // shared
   `WEBHOOK_RECEIVER_MEMORY_REASON` (webhook-t169, webhook-t170). The check runs after every
   `@OnReady` hook, as a ready hook may still attach the store; so a ready hook that fails first
   (a server not reached) stops the start before it. Attach the stores in the setup, or give the
-  reason, before the first deploy outside `development` and `test`.
+  reason, before the first deploy outside `development` and `test`. In a process that never
+  starts the host, the first call that asks for a memory store (`webhookReceivers.get(name)`, as a
+  route does) checks it instead (webhook-t179); either way a store is checked and logged once.
 - A taken name is `leyyo.webhook.receiver.name-taken`, a name that is not kebab-case
   `leyyo.webhook.receiver.invalid-name`, an `ids` that is no name
   `leyyo.webhook.receiver.invalid-ids`.

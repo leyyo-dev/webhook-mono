@@ -1,7 +1,15 @@
 import { afterAll, beforeAll, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { createHash, createHmac } from 'node:crypto';
-import { BaseError, config, Input, Output, provider, type DeveloperError } from '@leyyo/core';
+import {
+  BaseError,
+  config,
+  Input,
+  Output,
+  provider,
+  type DeveloperError,
+  developerWarnings,
+} from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { HttpApi, Post, Status } from '@leyyo/common-http';
 import { Controller, httpServer } from '@leyyo/server';
@@ -474,6 +482,73 @@ describe('the stores of webhook ids', () => {
       'memory',
       'a memory main is made when none is attached',
     );
+  });
+
+  test('[webhook-t177] an empty reason of the option never hides the variable: the memory store of ids runs and is logged once with the reason of the variable', async () => {
+    fresh();
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ WEBHOOK_RECEIVER_MEMORY_REASON: 'a preview deploy' })],
+    });
+    onTestFinished(() => {
+      config.$testReset();
+      config.load({ sources: [testTool.source({})] });
+    });
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    webhookReceivers.attach('qstash', qstashIds);
+    webhookReceivers.attachMemory('main', { memory: { reason: ' ' } });
+    await webhookReceivers.open();
+    await webhookReceivers.stop();
+    assert.deepEqual(
+      warned.mock.calls
+        .filter((c) => c[0] === 'leyyo.webhook.receiver.memory.exception')
+        .map((c) => c[2]?.['reason']),
+      ['a preview deploy'],
+    );
+  });
+
+  test('[webhook-t179] in a process that never starts the receiver host the first call that asks for a memory store of ids checks it: refused without a reason, logged once with one', async () => {
+    fresh();
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    const warned = vi.spyOn(developerWarnings, 'warn');
+    onTestFinished(() => {
+      warned.mockRestore();
+      config.$testReset();
+      config.load({ sources: [testTool.source({})] });
+    });
+    const logged = (): (Record<string, unknown> | undefined)[] =>
+      warned.mock.calls
+        .filter((c) => c[0] === 'leyyo.webhook.receiver.memory.exception')
+        .map((c) => c[2]);
+    const refusedOf = (name?: string): string | undefined =>
+      testTool.codeOf(() => webhookReceivers.get(name));
+    config.$testReset();
+    const early = webhookReceivers.attachMemory('early');
+    // Before the config stage the variable cannot be read: nothing is decided yet.
+    assert.equal(webhookReceivers.get('early'), early);
+    config.load({ sources: [testTool.source({})] });
+    webhookReceivers.attachMemory('bare');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // An attached store asked before and after the config stage, and the main a call would make.
+      assert.equal(refusedOf('early'), 'leyyo.webhook.receiver.memory-refused');
+      assert.equal(refusedOf('bare'), 'leyyo.webhook.receiver.memory-refused');
+      assert.equal(refusedOf(), 'leyyo.webhook.receiver.memory-refused');
+    }
+    assert.equal(webhookReceivers.find(), undefined, 'a refused main is not kept');
+    assert.deepEqual(logged(), []);
+
+    const stated = webhookReceivers.attachMemory('stated', { memory: { reason: 'one pod' } });
+    assert.equal(webhookReceivers.get('stated'), stated);
+    assert.equal(await webhookReceivers.get('stated').claim('m-1', 1_000), 'claimed');
+    assert.deepEqual(
+      logged().map((i) => [i?.['name'], i?.['reason']]),
+      [['stated', 'one pod']],
+    );
+    assert.match(String(logged()[0]?.['hint']), /taken as given and cannot be checked/);
   });
 
   test('[webhook-t170] the start checks the names the routes use, and refuses a memory store outside development and test without a reason', async () => {

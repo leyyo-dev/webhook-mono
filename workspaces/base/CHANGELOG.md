@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.19 (2026-12-23)
+
+the memory reason: a blank option no longer hides the variable, and the first use checks a store that no start checked (prd.12)
+
 ## 0.1.18 (2026-12-14)
 
 Start the webhook sender in @OnServe, after the checks of the start (common-1774); name the standards with @see tags (common-155)
