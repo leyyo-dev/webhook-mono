@@ -342,6 +342,89 @@ describe('sending', () => {
     assert.equal(found.failingSince, undefined);
   });
 
+  /** Runs `between` just before the sender writes the first patch with `status`. */
+  function beforeWriteOf(status: string, between: () => Promise<unknown>): void {
+    const update = store.updateEndpoint.bind(store);
+    let isDone = false;
+    vi.spyOn(store, 'updateEndpoint').mockImplementation(async (id, patch, only) => {
+      if (patch.status === status && !isDone) {
+        isDone = true;
+        await between();
+      }
+      return update(id, patch, only);
+    });
+  }
+
+  test("[webhook-t192] a pause or its end written by the sender never overwrites the owner's disable in between", async () => {
+    setSettings({ schedule: [], pauseAfter: 1, pauseMs: 60_000 });
+    const events: string[] = [];
+    webhooks.hook({ endpointPaused: () => void events.push('paused') });
+    const failing = await endpointFor();
+    receiver.answer = () => reply(500);
+    await webhooks.emit(paid(1));
+    beforeWriteOf('paused', () => webhookEndpoints.disable(failing.id));
+    assert.equal((await webhooks.runDue(at(0))).dead, 1);
+    const found = await webhookEndpoints.find(failing.id);
+    assert.equal(found?.status, 'disabled');
+    assert.equal(found.disabledReason, 'owner');
+    await testTool.settle();
+    assert.deepEqual(events, []);
+
+    vi.restoreAllMocks();
+    receiver.reset();
+    const resting = await endpointFor(['*'], 'org-2');
+    await webhookEndpoints.pause(resting.id, { ms: 1000 });
+    await webhooks.emit(paid(2, 'org-2'));
+    beforeWriteOf('active', () => webhookEndpoints.disable(resting.id));
+    const round = await webhooks.runDue(at(2000));
+    assert.equal(round.dead, 1);
+    assert.equal((await webhookEndpoints.find(resting.id))?.status, 'disabled');
+    assert.equal(receiver.calls.length, 0);
+  });
+
+  test("[webhook-t193] the end of a pause never overwrites the owner's longer pause in between: the delivery is held", async () => {
+    const endpoint = await endpointFor();
+    await webhookEndpoints.pause(endpoint.id, { ms: 1000 });
+    await webhooks.emit(paid());
+    beforeWriteOf('active', () => webhookEndpoints.pause(endpoint.id));
+    assert.equal((await webhooks.runDue(at(2000))).postponed, 1);
+    assert.equal((await webhookEndpoints.find(endpoint.id))?.status, 'paused');
+    assert.equal(receiver.calls.length, 0);
+  });
+
+  test('[webhook-t194] a round that meets a store error ends only after its calls, and gives back what it did not start', async () => {
+    const endpoint = await endpointFor();
+    setSettings({ concurrency: 2, perEndpoint: 4 });
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    receiver.answer = async () => {
+      await (receiver.calls.length === 1 ? undefined : gate);
+      return reply(200);
+    };
+    for (const n of [1, 2, 3, 4]) {
+      await webhooks.emit(paid(n));
+    }
+    const broken = new HttpClientNetworkError({ store: 'down' });
+    const finish = vi.spyOn(store, 'finishTry').mockRejectedValueOnce(broken);
+    let isOver = false;
+    const round = testTool.rejectionOf(webhooks.runDue(at(0))).finally(() => {
+      isOver = true;
+    });
+    await testTool.settle(10);
+    assert.equal(finish.mock.calls.length, 1);
+    assert.equal(isOver, false);
+    release();
+    assert.equal(await round, broken);
+    assert.equal(finish.mock.calls.length, 2);
+    assert.equal(receiver.calls.length, 2);
+    // Only the one whose write failed waits for the end of its claim.
+    assert.equal((await webhooks.runDue(at(0))).succeeded, 2);
+    const { items } = await webhooks.listDeliveries({ endpointId: endpoint.id, status: 'pending' });
+    assert.equal(items.length, 1);
+  });
+
   test('[webhook-t43] an endpoint failing for disableAfterMs without a success is disabled; its waiting deliveries die', async () => {
     const endpoint = await endpointFor();
     setSettings({ schedule: [10_000, 10_000, 10_000], disableAfterMs: 15_000 });
@@ -527,6 +610,20 @@ describe('sending', () => {
     );
   });
 
+  test('[webhook-t195] of two rotations at once each secret that was given out signs', async () => {
+    const endpoint = await endpointFor();
+    const [a, b] = await Promise.all([
+      webhookEndpoints.rotateSecret(endpoint.id),
+      webhookEndpoints.rotateSecret(endpoint.id),
+    ]);
+    await webhooks.emit(paid());
+    await webhooks.runDue(at(0));
+    const [call] = receiver.calls;
+    assert.ok(call !== undefined);
+    receiver.verify(call, [a.secret]);
+    receiver.verify(call, [b.secret]);
+  });
+
   test('[webhook-t106] with WEBHOOK_SIGNING_KEYS every call carries a v2a signature too, checked with the endpoint id', async () => {
     const pair = webhookSignature.createKeyPair();
     config.$testReset();
@@ -658,7 +755,55 @@ describe('endpoints', () => {
     assert.equal((await webhooks.runDue(at(0))).postponed, 1);
     assert.equal((await webhooks.listDeliveries({ messageId })).items[0]?.nextAt, iso(30_000));
     await webhookEndpoints.resume(id);
-    assert.equal((await webhooks.runDue(at(30_000))).succeeded, 1);
+    assert.equal((await webhooks.runDue(at(1))).succeeded, 1);
+  });
+
+  test('[webhook-t184] resume sends what a long pause held before what is emitted after it', async () => {
+    const { id } = await endpointFor();
+    await webhookEndpoints.pause(id, { ms: 86_400_000 });
+    const first = await webhooks.emit(paid(1));
+    await webhooks.runDue(at(0));
+    // Looked at again after `pauseMs`, not only at the end of the pause.
+    assert.equal(
+      (await webhooks.listDeliveries({ messageId: first.messageId })).items[0]?.nextAt,
+      iso(1_800_000),
+    );
+    vi.setSystemTime(at(600_000));
+    await webhookEndpoints.resume(id);
+    vi.setSystemTime(at(601_000));
+    const second = await webhooks.emit(paid(2));
+    assert.equal((await webhooks.runDue(at(601_000))).succeeded, 2);
+    assert.deepEqual(
+      receiver.calls.map((c) => c.headers['webhook-id']),
+      [first.messageId, second.messageId],
+    );
+  });
+
+  test('[webhook-t186] an endpoint of a store without releaseHeld resumes too', async () => {
+    const { id } = await endpointFor();
+    await webhookEndpoints.pause(id);
+    Object.defineProperty(store, 'releaseHeld', { value: undefined });
+    assert.equal((await webhookEndpoints.resume(id)).status, 'active');
+  });
+
+  test('[webhook-t185] a round whose claims run out gives the rest back instead of sending it twice', async () => {
+    setSettings({ leaseMs: 300, timeoutMs: 200, concurrency: 1, perEndpoint: 10 });
+    await endpointFor();
+    for (const n of [1, 2, 3, 4]) {
+      await webhooks.emit(paid(n));
+    }
+    receiver.answer = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 70));
+      return reply(200);
+    };
+    const round = await webhooks.runDue(at(1000));
+    assert.ok(round.succeeded >= 1 && round.succeeded < 4, String(round.succeeded));
+    assert.equal(round.succeeded + round.postponed, 4);
+    assert.equal(receiver.calls.length, round.succeeded);
+    // The claims are free again: the next round needs no lease to run out.
+    const next = await webhooks.runDue(at(1001));
+    assert.equal(next.succeeded + next.postponed, 4 - round.succeeded);
+    assert.ok(next.succeeded >= 1);
   });
 
   test('[webhook-t54] the URL rules refuse what is not a public https URL, with only the origin in the error', async () => {

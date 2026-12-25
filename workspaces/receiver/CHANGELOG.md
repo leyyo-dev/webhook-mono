@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14 (2026-12-25)
+
+webhook: signatures, repeats and delivery hold; ids outside the caller's transaction
+
 ## 0.1.13 (2026-12-24)
 
 a self-securing rule on a controller stays under a method's @Public (core 2.0.277)

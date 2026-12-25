@@ -5,6 +5,7 @@ import { endpointUrlTool } from './endpoint-url.tool.ts';
 import { WebhookRecordNotFoundError } from './errors/webhook-record-not-found.error.ts';
 import { eventTypeTool } from './event-type.tool.ts';
 import type {
+  EndpointCondition,
   EndpointPatch,
   WebhookEndpoint,
   WebhookEndpointRecord,
@@ -67,7 +68,7 @@ export interface WebhookEndpoints {
   rotateSecret(id: string): Promise<RotatedSecret>;
   /** Keeps its deliveries waiting: for `ms`, or until `resume` without it. */
   pause(id: string, options?: { readonly ms?: number }): Promise<WebhookEndpoint>;
-  /** Makes it `active` again, its failures forgotten. */
+  /** Makes it `active` again, its failures forgotten; the deliveries it held are due at once. */
   resume(id: string): Promise<WebhookEndpoint>;
   /** Disables it (`disabledReason: 'owner'`): its waiting deliveries die; `resume` enables it. */
   disable(id: string): Promise<WebhookEndpoint>;
@@ -120,15 +121,19 @@ class WebhookEndpointsImpl implements WebhookEndpoints {
 
   async rotateSecret(id: string): Promise<RotatedSecret> {
     const store = await webhookStoreHolder.open();
-    const found = await this._get(store, id);
     const secret = endpointSecrets.create();
-    const now = Date.now();
-    await this._update(store, id, {
-      secret: secret.stored,
-      previousSecret: found.secret,
-      previousUntil: new Date(now + settings.get(WebhookSettings).rotationMs).toISOString(),
-      updatedAt: new Date(now).toISOString(),
-    });
+    let current = await this._get(store, id);
+    // Another rotation in between was given out too: the secret it wrote becomes the previous one.
+    while (current.secret !== secret.stored) {
+      const now = Date.now();
+      const patch: EndpointPatch = {
+        secret: secret.stored,
+        previousSecret: current.secret,
+        previousUntil: new Date(now + settings.get(WebhookSettings).rotationMs).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+      };
+      current = await this._update(store, id, patch, { secret: current.secret });
+    }
     return { secret: secret.plain };
   }
 
@@ -153,7 +158,11 @@ class WebhookEndpointsImpl implements WebhookEndpoints {
       failingSince: null,
       updatedAt: new Date().toISOString(),
     };
-    return this._viewOf(await this._update(await webhookStoreHolder.open(), id, patch));
+    const store = await webhookStoreHolder.open();
+    const resumed = await this._update(store, id, patch);
+    // After the endpoint: a round that runs meanwhile sees it active.
+    await store.releaseHeld?.(id, store.now === undefined ? new Date() : await store.now());
+    return this._viewOf(resumed);
   }
 
   async disable(id: string): Promise<WebhookEndpoint> {
@@ -205,8 +214,9 @@ class WebhookEndpointsImpl implements WebhookEndpoints {
     store: WebhookStore,
     id: string,
     patch: EndpointPatch,
+    only?: EndpointCondition,
   ): Promise<WebhookEndpointRecord> {
-    const updated = await store.updateEndpoint(id, patch);
+    const updated = await store.updateEndpoint(id, patch, only);
     if (updated === undefined) {
       throw new WebhookRecordNotFoundError({ entity: 'endpoint', id });
     }

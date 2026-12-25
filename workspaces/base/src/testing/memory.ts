@@ -2,6 +2,7 @@ import type {
   ClaimDueOptions,
   DeliveryFilter,
   DeliveryUpdate,
+  EndpointCondition,
   EndpointPatch,
   PageRequest,
   StorePage,
@@ -41,12 +42,19 @@ class MemoryWebhookStore implements WebhookStore {
     return Promise.resolve(found === undefined ? undefined : structuredClone(found));
   }
 
-  updateEndpoint(id: string, patch: EndpointPatch): Promise<WebhookEndpointRecord | undefined> {
+  updateEndpoint(
+    id: string,
+    patch: EndpointPatch,
+    only: EndpointCondition = {},
+  ): Promise<WebhookEndpointRecord | undefined> {
     const found = this._endpoints.get(id);
     if (found === undefined) {
       return Promise.resolve(undefined);
     }
     const next = new Map<string, unknown>(Object.entries(found));
+    if (Object.entries(only).some(([key, value]) => (next.get(key) ?? null) !== value)) {
+      return Promise.resolve(structuredClone(found));
+    }
     for (const [key, value] of Object.entries(patch)) {
       if (value === null) {
         next.delete(key);
@@ -132,10 +140,31 @@ class MemoryWebhookStore implements WebhookStore {
     );
   }
 
-  postpone(id: string, owner: string, nextAt: Date): Promise<void> {
+  postpone(
+    id: string,
+    owner: string,
+    nextAt: Date,
+    options: { readonly isHeld?: boolean } = {},
+  ): Promise<void> {
     const found = this._deliveries.get(id);
     if (found?.claimedBy === owner) {
-      this._deliveries.set(id, { ...this._unclaimed(found), nextAt: nextAt.toISOString() });
+      const due = nextAt.toISOString();
+      this._deliveries.set(id, {
+        ...this._unclaimed(found),
+        nextAt: due,
+        ...(options.isHeld === true ? { heldUntil: due } : {}),
+      });
+    }
+    return Promise.resolve();
+  }
+
+  releaseHeld(endpointId: string, now: Date): Promise<void> {
+    for (const [id, found] of this._deliveries) {
+      if (found.endpointId === endpointId && found.heldUntil !== undefined) {
+        const next: Record<string, unknown> = { ...found, nextAt: now.toISOString() };
+        delete next['heldUntil'];
+        this._deliveries.set(id, next as unknown as WebhookDeliveryRecord);
+      }
     }
     return Promise.resolve();
   }
@@ -205,6 +234,7 @@ class MemoryWebhookStore implements WebhookStore {
   /** The delivery without its claim. */
   private _unclaimed(delivery: WebhookDeliveryRecord): Mutable<WebhookDeliveryRecord> {
     const rest: Mutable<WebhookDeliveryRecord> = { ...delivery };
+    delete rest.heldUntil;
     delete rest.claimedBy;
     delete rest.claimedUntil;
     return rest;

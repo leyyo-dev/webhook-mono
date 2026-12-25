@@ -8,6 +8,7 @@ import {
   Output,
   provider,
   registry,
+  ServiceUnavailableError,
   type DeveloperError,
   developerWarnings,
 } from '@leyyo/core';
@@ -339,6 +340,36 @@ describe('@VerifyWebhook', () => {
     assert.equal(seen.flaky.length, 2);
   });
 
+  test('[webhook-t187] a store that fails to mark a handled message done does not fail the call: the sender gets its answer and does not send it again', async () => {
+    const complete = vi
+      .spyOn(ids, 'complete')
+      .mockRejectedValueOnce(new ServiceUnavailableError({ store: 'ids' }));
+    const body = '{"n":187}';
+    const before = seen.standard.length;
+    assert.equal((await post('/standard', body, signed('msg_t187', body))).status, 204);
+    assert.equal(complete.mock.calls.length, 1);
+    assert.equal(seen.standard.length, before + 1);
+    // Still held as running: a repeat waits, the handler does not run again.
+    assert.equal((await post('/standard', body, signed('msg_t187', body))).status, 409);
+    complete.mockRestore();
+  });
+
+  test('[webhook-t188] a store that fails to free the id of a failed handler leaves the error of the handler; the id is freed with the token it was claimed with', async () => {
+    const claim = vi.spyOn(ids, 'claim');
+    const release = vi
+      .spyOn(ids, 'release')
+      .mockRejectedValueOnce(new ServiceUnavailableError({ store: 'ids' }));
+    shouldFail = true;
+    const body = '{"n":188}';
+    // The handler's own error is a 500, the store's a 503.
+    assert.equal((await post('/flaky', body, signed('msg_t188', body))).status, 500);
+    const token = claim.mock.calls[0]?.[2];
+    assert.equal(typeof token, 'string');
+    assert.equal(release.mock.calls[0]?.[1], token);
+    claim.mockRestore();
+    release.mockRestore();
+  });
+
   test('[webhook-t125] github: X-Hub-Signature-256 over the raw body with any of the secrets; ids off runs every call', async () => {
     const body = '{"action":"opened"}';
     const signature = `sha256=${createHmac('sha256', GITHUB_SECRET).update(body).digest('hex')}`;
@@ -361,6 +392,19 @@ describe('@VerifyWebhook', () => {
     assert.equal(await store.claim('k', 60_000), 'done');
     assert.equal(await store.claim('short', 0), 'claimed');
     assert.equal(await store.claim('short', 60_000), 'claimed');
+  });
+
+  test('[webhook-t189] the memory store frees an id only for the call that holds it', async () => {
+    const store = memoryWebhookIdStore();
+    assert.equal(await store.claim('k', 0, 'slow'), 'claimed');
+    // The time of the slow call ended: another one holds the id now.
+    assert.equal(await store.claim('k', 60_000, 'next'), 'claimed');
+    await store.release('k', 'slow');
+    assert.equal(await store.claim('k', 60_000, 'third'), 'running');
+    // The slow call handled the message after all; the other one failing does not undo it.
+    await store.complete('k', 60_000);
+    await store.release('k', 'next');
+    assert.equal(await store.claim('k', 60_000, 'third'), 'done');
   });
 
   test('[webhook-t127] options without secrets, or with another scheme, are developer errors', () => {

@@ -13,6 +13,8 @@ export interface WebhookIdRecordBody extends StoreValue {
   readonly state: 'running' | 'done';
   /** When the id is free again, in milliseconds since the epoch by the store's clock; the TTL. */
   readonly expiresAt: number;
+  /** The call that holds a `running` id. */
+  readonly token?: string;
 }
 
 /** Options of the records store of webhook ids (`WebhookReceiverRecords.configure`). */
@@ -83,15 +85,18 @@ class RecordsWebhookIdStoreImpl implements RecordsWebhookIdStore {
       namespace: WEBHOOK_RECEIVER_RECORDS_NAMESPACE,
       name: WEBHOOK_RECEIVER_RECORDS_NAME,
       store,
+      // Other pods must see an id at once, and a rollback of the caller must not forget it.
+      shouldJoinTransaction: false,
       ttl: 'expiresAt',
       ...(options.clockRefreshMs === undefined ? {} : { clockRefreshMs: options.clockRefreshMs }),
     });
   }
 
-  async claim(key: string, ttlMs: number): Promise<WebhookIdState> {
+  async claim(key: string, ttlMs: number, token?: string): Promise<WebhookIdState> {
     const body: WebhookIdRecordBody = {
       state: 'running',
       expiresAt: (await this.records.now()) + ttlMs,
+      ...(token === undefined ? {} : { token }),
     };
     // An ended id is removed first, so of two calls at once one inserts; the other reads its state.
     const done = await this.records.insertIfAbsent(key, body);
@@ -103,11 +108,18 @@ class RecordsWebhookIdStoreImpl implements RecordsWebhookIdStore {
     await this.records.upsert(key, { state: 'done', expiresAt });
   }
 
-  async release(key: string): Promise<void> {
+  async release(key: string, token?: string): Promise<void> {
     try {
-      await this.records.remove(key);
+      if (token === undefined) {
+        await this.records.remove(key);
+        return;
+      }
+      const held = await this.records.get(key);
+      if (held?.value.token === token) {
+        await this.records.remove(key, held.revision);
+      }
     } catch (e) {
-      // Gone already (ended and removed): free, as asked.
+      // Gone already (ended and removed), or another call's by now: nothing of this one to free.
       if (!(e instanceof RecordConflictError)) {
         throw e;
       }

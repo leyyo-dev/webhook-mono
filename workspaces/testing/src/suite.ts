@@ -1,6 +1,7 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type {
+  EndpointCondition,
   WebhookAttemptRecord,
   WebhookDeliveryRecord,
   WebhookEndpointRecord,
@@ -96,6 +97,24 @@ export function webhookStoreSuite(name: string, create: () => Promise<WebhookSto
       assert.deepEqual(updated, expected);
       assert.deepEqual(await store.findEndpoint('ep-1'), expected);
       assert.equal(await store.updateEndpoint('missing', { updatedAt: iso(5) }), undefined);
+    });
+
+    test('[webhook-t191] updateEndpoint with conditions writes only while they hold, else gives the endpoint as it is', async () => {
+      const store = await create();
+      await store.addEndpoint(endpointOf('ep-1', { pausedUntil: iso(60), status: 'paused' }));
+      const now = await store.findEndpoint('ep-1');
+      const patch = { status: 'active', pausedUntil: null, updatedAt: iso(5) } as const;
+      for (const only of [{ status: 'active' }, { pausedUntil: iso(61) }, { pausedUntil: null }]) {
+        const kept = await store.updateEndpoint('ep-1', patch, only as EndpointCondition);
+        assert.deepEqual(kept, now);
+        assert.deepEqual(await store.findEndpoint('ep-1'), now);
+      }
+      const only = { status: 'paused', pausedUntil: iso(60) } as const;
+      assert.equal((await store.updateEndpoint('ep-1', patch, only))?.status, 'active');
+      const again = { ...patch, status: 'disabled' } as const;
+      const written = await store.updateEndpoint('ep-1', again, { pausedUntil: null });
+      assert.equal(written?.status, 'disabled');
+      assert.equal(await store.updateEndpoint('missing', patch, only), undefined);
     });
 
     test('[webhook-t26] lists the endpoints of an owner, the oldest first, and gives the ones a message goes to', async () => {
@@ -206,6 +225,33 @@ export function webhookStoreSuite(name: string, create: () => Promise<WebhookSto
       assert.equal(
         (await store.claimDue({ now: at(30), limit: 1, owner: 'p2', until: at(90) })).length,
         1,
+      );
+    });
+
+    test('[webhook-t183] releaseHeld makes the held deliveries of one endpoint due, and no other', async () => {
+      const store = await create();
+      await store.addMessage(messageOf('msg-1'), [
+        deliveryOf('d-held', 0),
+        deliveryOf('d-retry', 0),
+        deliveryOf('d-other', 0, { endpointId: 'ep-other' }),
+      ]);
+      await store.claimDue({ now: at(1), limit: 10, owner: 'p1', until: at(60) });
+      await store.postpone('d-held', 'p1', at(500), { isHeld: true });
+      await store.postpone('d-other', 'p1', at(500), { isHeld: true });
+      await store.postpone('d-retry', 'p1', at(400));
+      assert.equal((await store.findDelivery('d-held'))?.heldUntil, iso(500));
+      const endpointId = (await store.findDelivery('d-held'))?.endpointId ?? '';
+      assert.equal(typeof store.releaseHeld, 'function');
+      await store.releaseHeld?.(endpointId, at(10));
+      const released = await store.findDelivery('d-held');
+      assert.equal(released?.nextAt, iso(10));
+      assert.equal(released.heldUntil, undefined);
+      assert.equal((await store.findDelivery('d-retry'))?.nextAt, iso(400));
+      assert.equal((await store.findDelivery('d-other'))?.nextAt, iso(500));
+      const due = await store.claimDue({ now: at(10), limit: 10, owner: 'p2', until: at(70) });
+      assert.deepEqual(
+        due.map((d) => d.id),
+        ['d-held'],
       );
     });
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.20 (2026-12-25)
+
+webhook: signatures, repeats and delivery hold; ids outside the caller's transaction
+
 ## 0.1.19 (2026-12-23)
 
 the memory reason: a blank option no longer hides the variable, and the first use checks a store that no start checked (prd.12)

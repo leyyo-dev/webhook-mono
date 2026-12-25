@@ -155,7 +155,9 @@ and `webhook-signature`, `content-type: application/json` and the `user-agent` o
 - The schedule is Svix's: 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h (8 tries over about a day), each
   wait ±10 %.
 - `pauseAfter` (3) dead deliveries in a row pause the endpoint for `pauseMs` (30 min); its
-  deliveries wait and are sent when the pause ends. An endpoint that fails for `disableAfterMs`
+  deliveries wait and are sent when the pause ends. `resume` sends the ones held by a pause at once
+  (**behaviour change, 2026-12-25**: they waited for their old date before). A store of your own needs the
+  new `releaseHeld(endpointId, now)` and `heldUntil` of a postponed delivery for it. An endpoint that fails for `disableAfterMs`
   (5 days) without a success is disabled (`'failing'`); the waiting deliveries of a disabled or
   removed endpoint die.
 - A `Retry-After` is taken as the receiver asked, without jitter, sooner than the schedule too, at
@@ -163,6 +165,15 @@ and `webhook-signature`, `content-type: application/json` and the `user-agent` o
   own, never before the round (webhook-t39, webhook-t109).
 - A try that pauses or disables an endpoint stops its next deliveries of the same round: they wait
   or die untried. A call already on its way when that happens finishes.
+- **Behaviour change (2026-12-25):** what the owner writes in between wins over the sender: a pause,
+  its end or a disable of the sender is written only while the endpoint is as it was read, so a
+  `disable`, `pause` or `resume` of the owner is not overwritten (webhook-t192, webhook-t193). Two
+  rotations at once keep both new secrets signing (webhook-t195). A store of your own needs the
+  third argument of `updateEndpoint(id, patch, only)` for it (webhook-t191); without it the last
+  write wins, as before.
+- **Behaviour change (2026-12-25):** a round that meets a store error starts no new call, waits for
+  the ones on their way, gives the deliveries it did not start back and then fails, so `stop()`
+  never returns while a call runs (webhook-t194).
 - One endpoint gets at most `perEndpoint` (4) calls at a time from a pod.
 - A delivery whose message the store does not give yet is put back (5 s) while it is younger than
   five minutes: a store without transactions (`@leyyo/webhook-records`) writes the message first

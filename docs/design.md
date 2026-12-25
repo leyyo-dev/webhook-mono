@@ -203,7 +203,8 @@ await webhooks.replay(messageId, { endpointId }); // a new delivery, the same we
 - **Without a try.** A delivery whose endpoint is removed or disabled, whose message is gone (five
   minutes after its `createdAt`, section 5), or whose secret cannot be read (its key revoked) dies
   with that error and no call. One whose
-  endpoint is paused is put back to `pausedUntil` (or `pauseMs` for a pause without an end), and
+  endpoint is paused is held (`heldUntil`) and put back to `pausedUntil`, or by `pauseMs` for a
+  pause without an end; `resume` releases the held ones at once (`releaseHeld`, 2026-12-25), and
   one whose endpoint has `perEndpoint` calls running is put back to now.
 - **Order** is not kept: a retry may arrive after a later message. Receivers that need order read
   `timestamp` or fetch the current state; the README says so.
@@ -282,7 +283,9 @@ metadata service, the cluster's services, localhost.
   The unsigned id headers (`X-GitHub-Delivery`, `X-Shopify-Webhook-Id`, `Upstash-Message-Id`) are
   only `id`, for logs: keyed on them, a replay with a changed header ran again. The key is
   claimed in a `WebhookIdStore` before the handler (at most 5 minutes), marked done after it and
-  freed when it fails. The stores are attached by name to `webhookReceivers` (the store convention
+  freed when it fails. A claim has a token (2026-12-25), so only its own call frees it; marking done
+  needs none, as the message is handled whoever holds the id. A store that fails after the handler
+  is logged and changes nothing of the answer. The stores are attached by name to `webhookReceivers` (the store convention
   of `docs/stores.md` of leyyo/common-mono, webhook-165): `WebhookReceiverRecords` of
   `@leyyo/webhook-receiver-records` on the records, shared by every pod; a memory one of one pod
   only with a warning in development and test, elsewhere with a reason. `ids` of `@VerifyWebhook`
@@ -356,6 +359,9 @@ LOCKED` where native, else by revision) needs no other condition; the pod is the
   second store for the application to attach, and its fence would guard nothing the revision and
   the token do not already; `claimDue` of the record layer is the shared code, as for
   delayed-mono (its design 11) and flow-mono (its design 4.10).
+- **Conditions (2026-12-25).** `updateEndpoint(id, patch, only)` writes only while the fields of
+  `only` are as given, else gives the endpoint as it is: the sender's pause, its end and its disable
+  carry the status it read, a rotation the secret it read, so none overwrites a write in between.
 - **Times.** The contract hands the store the round's time (`now` and `until` of `claimDue`, the
   cutoff of `pruneAttempts`), and the sender takes it from the store's clock: `WebhookStore.now()`
   (optional, added on 2026-12-02) is the layer's `now()`, and `runDue()` and `tick()` without a

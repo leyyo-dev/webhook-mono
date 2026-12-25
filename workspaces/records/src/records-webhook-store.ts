@@ -13,6 +13,7 @@ import {
   type ClaimDueOptions,
   type DeliveryFilter,
   type DeliveryUpdate,
+  type EndpointCondition,
   type EndpointPatch,
   type PageRequest,
   type StorePage,
@@ -73,6 +74,9 @@ const CLAIMS = { due: 'dueAt', token: 'claimedBy', until: 'claimUntil' } as cons
 /** How often a change that lost a race (a moved revision) reads the record again. */
 const TRIES = 5;
 
+/** How many held deliveries are made due at a time. */
+const RELEASES = 20;
+
 /** A record whose fields the store writes. */
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -91,11 +95,12 @@ const messageOf = (value: StoreValue): WebhookMessageRecord => {
   return copy as unknown as WebhookMessageRecord;
 };
 
-/** The delivery without its claim. */
+/** The delivery without its claim and without the mark of a held one. */
 const unclaimed = (record: WebhookDeliveryRecord): Mutable<WebhookDeliveryRecord> => {
   const copy: Mutable<WebhookDeliveryRecord> = { ...record };
   delete copy.claimedBy;
   delete copy.claimedUntil;
+  delete copy.heldUntil;
   return copy;
 };
 
@@ -225,13 +230,20 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
     return found === undefined ? undefined : (found.value as unknown as WebhookEndpointRecord);
   }
 
-  updateEndpoint(id: string, patch: EndpointPatch): Promise<WebhookEndpointRecord | undefined> {
+  updateEndpoint(
+    id: string,
+    patch: EndpointPatch,
+    only: EndpointCondition = {},
+  ): Promise<WebhookEndpointRecord | undefined> {
     return this._change<WebhookEndpointRecord | undefined>(
       this.endpoints,
       id,
       undefined,
       (found) => {
         const next = new Map<string, unknown>(Object.entries(found.value));
+        if (Object.entries(only).some(([key, value]) => (next.get(key) ?? null) !== value)) {
+          return { result: found.value as unknown as WebhookEndpointRecord };
+        }
         for (const [key, value] of Object.entries(patch)) {
           if (value === null) {
             next.delete(key);
@@ -352,16 +364,49 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
       );
   }
 
-  async postpone(id: string, owner: string, nextAt: Date): Promise<void> {
+  async postpone(
+    id: string,
+    owner: string,
+    nextAt: Date,
+    options: { readonly isHeld?: boolean } = {},
+  ): Promise<void> {
+    const due = nextAt.toISOString();
     await this._change<undefined>(this.deliveries, id, undefined, (found) => {
       const record = deliveryOf(found.value);
       return record.claimedBy === owner
         ? {
-            write: deliveryBody({ ...unclaimed(record), nextAt: nextAt.toISOString() }),
+            write: deliveryBody({
+              ...unclaimed(record),
+              nextAt: due,
+              ...(options.isHeld === true ? { heldUntil: due } : {}),
+            }),
             result: undefined,
           }
         : { result: undefined };
     });
+  }
+
+  async releaseHeld(endpointId: string, now: Date): Promise<void> {
+    const ids: string[] = [];
+    for (const status of ['pending', 'failed']) {
+      const waiting = await this._every(
+        this.deliveries,
+        [
+          { path: 'endpointId', op: 'eq', values: [endpointId] },
+          { path: 'status', op: 'eq', values: [status] },
+        ],
+        [
+          { path: 'createdAt', direction: 'asc' },
+          { path: 'id', direction: 'asc' },
+        ],
+      );
+      ids.push(
+        ...waiting.map(deliveryOf).flatMap((d) => (d.heldUntil === undefined ? [] : [d.id])),
+      );
+    }
+    for (let index = 0; index < ids.length; index += RELEASES) {
+      await Promise.all(ids.slice(index, index + RELEASES).map((id) => this._release(id, now)));
+    }
   }
 
   async finishTry(
@@ -383,10 +428,18 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
       return { write: deliveryBody({ ...next, ...update }), result: true };
     });
     if (isWritten) {
-      await this.attempts.insertIfAbsent(
-        `${attempt.deliveryId}:${String(attempt.attempt)}:${attempt.at}`,
-        bodyOf({ ...attempt, atMs: Date.parse(attempt.at) }),
-      );
+      try {
+        await this.attempts.insertIfAbsent(
+          `${attempt.deliveryId}:${String(attempt.attempt)}:${attempt.at}`,
+          bodyOf({ ...attempt, atMs: Date.parse(attempt.at) }),
+        );
+      } catch (e) {
+        // The try is written: an error now would lose the endpoint's health and the dead event.
+        log.warn('the attempt of a webhook delivery could not be written', e, {
+          deliveryId: attempt.deliveryId,
+          attempt: attempt.attempt,
+        });
+      }
     }
     return isWritten;
   }
@@ -486,6 +539,21 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
     if (!(await records.insertIfAbsent(id, value)).isInserted) {
       throw new RecordConflictError({ key: id, collection: records.table });
     }
+  }
+
+  /** Makes a delivery due now unless a sender took it, or its mark, meanwhile. */
+  private _release(id: string, now: Date): Promise<undefined> {
+    return this._change<undefined>(this.deliveries, id, undefined, (found) => {
+      const record: Mutable<WebhookDeliveryRecord> = deliveryOf(found.value);
+      if (record.heldUntil === undefined) {
+        return { result: undefined };
+      }
+      delete record.heldUntil;
+      return {
+        write: deliveryBody({ ...record, nextAt: now.toISOString() }),
+        result: undefined,
+      };
+    });
   }
 
   /** Writes the deliveries of a marked message that are missing, then clears its mark. */

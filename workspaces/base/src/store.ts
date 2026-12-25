@@ -38,6 +38,13 @@ export interface EndpointPatch {
   readonly updatedAt: string;
 }
 
+/** What must still be so for `updateEndpoint` to write; `null` for a field that is not set. */
+export interface EndpointCondition {
+  readonly status?: EndpointStatus;
+  readonly pausedUntil?: string | null;
+  readonly secret?: string;
+}
+
 /** A message as a store keeps it: as callers see it. */
 export type WebhookMessageRecord = WebhookMessage;
 
@@ -47,6 +54,8 @@ export interface WebhookDeliveryRecord extends WebhookDelivery {
   readonly claimedBy?: string;
   /** Until when the claim holds, ISO 8601 in UTC; a claim that passed holds nothing. */
   readonly claimedUntil?: string;
+  /** Set while it waits for a paused endpoint, not for its next try; `releaseHeld` ends the wait. */
+  readonly heldUntil?: string;
 }
 
 /** An attempt as a store keeps it: as callers see it. */
@@ -120,8 +129,16 @@ export interface WebhookStore {
   addEndpoint(record: WebhookEndpointRecord): Promise<void>;
   /** The endpoint, or `undefined`. */
   findEndpoint(id: string): Promise<WebhookEndpointRecord | undefined>;
-  /** Writes the fields of the patch; gives the endpoint as written, `undefined` when it is gone. */
-  updateEndpoint(id: string, patch: EndpointPatch): Promise<WebhookEndpointRecord | undefined>;
+  /**
+   * Writes the fields of the patch; gives the endpoint as written, `undefined` when it is gone.
+   * With `only`, it writes nothing once one of these fields is another, and gives the endpoint as
+   * it is; the check and the write are one step.
+   */
+  updateEndpoint(
+    id: string,
+    patch: EndpointPatch,
+    only?: EndpointCondition,
+  ): Promise<WebhookEndpointRecord | undefined>;
   /** Removes the endpoint; `false` when there was none. Its deliveries stay. */
   removeEndpoint(id: string): Promise<boolean>;
   /** The endpoints of an owner, the oldest first (then by id). */
@@ -153,8 +170,22 @@ export interface WebhookStore {
    * claim that holds; the oldest `nextAt` first (then by id), at most `limit`. Gives them claimed.
    */
   claimDue(options: ClaimDueOptions): Promise<readonly WebhookDeliveryRecord[]>;
-  /** Puts a claimed delivery back untried, due at `nextAt`; only while `owner` holds it. */
-  postpone(id: string, owner: string, nextAt: Date): Promise<void>;
+  /**
+   * Puts a claimed delivery back untried, due at `nextAt`; only while `owner` holds it. With
+   * `isHeld` it waits for its paused endpoint (`heldUntil`), without it the mark is cleared.
+   */
+  postpone(
+    id: string,
+    owner: string,
+    nextAt: Date,
+    options?: { readonly isHeld?: boolean },
+  ): Promise<void>;
+  /**
+   * Makes the held deliveries of an endpoint (`heldUntil`) due at `now` and clears the mark; one
+   * that waits for its next try keeps its time. A store without it sends the held ones at their
+   * own time.
+   */
+  releaseHeld?(endpointId: string, now: Date): Promise<void>;
   /**
    * Writes a try: the delivery's update and its attempt, and frees the claim; only while `owner`
    * holds it (else nothing is written and `false` is given).

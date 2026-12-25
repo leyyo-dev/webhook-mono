@@ -160,6 +160,13 @@ same message (webhook-t144, webhook-t145, webhook-t146, webhook-t150).
   never got runs again (webhook-t147).
 - The key is the scheme and the signed value, without the path: the same delivery on two routes
   that share a store runs once (webhook-t148).
+- **Behaviour change (2026-12-25):** when the store cannot mark a handled message done, the call
+  still answers its result with a warning in the log, no longer 500: the sender does not send it
+  again (webhook-t187). When it cannot free the id of a failed handler, the error is the handler's,
+  no longer the store's, and the id is free once `runningMs` is over (webhook-t188). A call that
+  outlasted `runningMs` no longer frees the id of the call that took it over, nor of a message
+  handled meanwhile: `claim` and `release` of a store take a `token` as their last argument; a
+  store of your own that ignores it works as before (webhook-t189, webhook-t190).
 - The ids live in a store of `webhookReceivers`, named by `ids` (`main` by default); `ids: false`
   runs every call. See "Stores of ids" below.
 

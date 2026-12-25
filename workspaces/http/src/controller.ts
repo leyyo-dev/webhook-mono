@@ -55,6 +55,9 @@ export interface WebhookControllerOptions {
 /** The page of a list without a limit. */
 const DEFAULT_PAGE = 20;
 
+/** The fields of a delivery that only its senders and its store use. */
+const INTERNAL_FIELDS: ReadonlySet<string> = new Set(['claimedBy', 'claimedUntil', 'heldUntil']);
+
 /** The records of a call, read only when the owner of the call owns them. */
 class OwnedRecords {
   private readonly _ownerOf: WebhookOwnerOf;
@@ -102,10 +105,10 @@ class OwnedRecords {
     return this.deliveryView(found);
   }
 
-  /** A delivery without the claim of the pod that sends it. */
+  /** A delivery without the claim of the pod that sends it and without the mark of a held one. */
   deliveryView(record: WebhookDeliveryRecord): WebhookDelivery {
     return Object.fromEntries(
-      Object.entries(record).filter(([key]) => key !== 'claimedBy' && key !== 'claimedUntil'),
+      Object.entries(record).filter(([key]) => !INTERNAL_FIELDS.has(key)),
     ) as unknown as WebhookDelivery;
   }
 

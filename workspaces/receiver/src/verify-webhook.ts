@@ -1,4 +1,5 @@
-import { defineInterceptor, DeveloperError, type HandlerContext } from '@leyyo/core';
+import { randomUUID } from 'node:crypto';
+import { defineInterceptor, DeveloperError, logger, type HandlerContext } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
 import {
   WebhookSchemeItems,
@@ -10,6 +11,8 @@ import { FQN } from './namespace.ts';
 import { WebhookInProgressError } from './errors/webhook-in-progress.error.ts';
 import type { WebhookIdStore } from './webhook-id-store.ts';
 import { webhookReceivers, WEBHOOK_RECEIVER_DEFAULT_NAME } from './webhook-receivers.ts';
+
+const log = logger.named('leyyo.webhook.receiver.VerifyWebhook');
 
 /**
  * How long a handled message is kept by default: 24 hours, longer than the retries of the senders.
@@ -129,7 +132,8 @@ class WebhookGate {
     options: VerifyWebhookOptions,
     call: () => Promise<unknown>,
   ): Promise<unknown> {
-    const state = await ids.claim(key, options.runningMs ?? WEBHOOK_RUNNING_MS);
+    const token = randomUUID();
+    const state = await ids.claim(key, options.runningMs ?? WEBHOOK_RUNNING_MS, token);
     if (state === 'done') {
       // Handled already: the sender did not see the answer; it gets one, the handler runs once.
       return undefined;
@@ -141,10 +145,20 @@ class WebhookGate {
     try {
       result = await call();
     } catch (e) {
-      await ids.release(key);
+      try {
+        await ids.release(key, token);
+      } catch (failed) {
+        // The caller gets the error of the handler; the id is free once `runningMs` is over.
+        log.warn('the id of a failed webhook could not be freed', failed, { id, store: ids.name });
+      }
       throw e;
     }
-    await ids.complete(key, keepMs);
+    try {
+      await ids.complete(key, keepMs);
+    } catch (e) {
+      // The message is handled: an error now would make the sender send it again.
+      log.warn('a handled webhook could not be marked done', e, { id, store: ids.name });
+    }
     return result;
   }
 }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, testResets, type DeveloperError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
@@ -54,6 +54,23 @@ describe('the records store of webhook ids', () => {
     await store.stop();
   });
 
+  test('[webhook-t190] an id is freed only for the call that holds it', async () => {
+    const entity = await memoryRecordStore();
+    const store = recordsWebhookIdStore({ store: entity.name, clockRefreshMs: 0 });
+    await store.open();
+    assert.equal(await store.claim('k', 0, 'slow'), 'claimed');
+    // The time of the slow call ended: another one holds the id now.
+    assert.equal(await store.claim('k', 60_000, 'next'), 'claimed');
+    await store.release('k', 'slow');
+    assert.equal(await store.claim('k', 60_000, 'third'), 'running');
+    // The slow call handled the message after all; the other one failing does not undo it.
+    await store.complete('k', 60_000);
+    await store.release('k', 'next');
+    assert.equal(await store.claim('k', 60_000, 'third'), 'done');
+    await store.release('gone', 'next');
+    await store.stop();
+  });
+
   test('[webhook-t172] of two calls that claim one id at once, one gets it', async () => {
     const entity = await memoryRecordStore();
     const store = recordsWebhookIdStore({ store: entity.name });
@@ -94,5 +111,18 @@ describe('the records store of webhook ids', () => {
       await testTool.rejectionCodeOf(recordsWebhookIdStore({ store: 'missing' }).open()),
       'leyyo.record.store.not-found',
     );
+  });
+
+  test('[webhook-t197] every change of an id runs outside the transaction of the caller', async () => {
+    const entity = await memoryRecordStore();
+    const store = recordsWebhookIdStore({ store: entity.name });
+    await store.open();
+    const outside = vi.spyOn(entity, 'outsideTransaction');
+    assert.equal(await store.claim('k', 60_000), 'claimed');
+    assert.ok(outside.mock.calls.length > 0);
+    outside.mockClear();
+    await store.complete('k', 60_000);
+    assert.ok(outside.mock.calls.length > 0);
+    await store.stop();
   });
 });

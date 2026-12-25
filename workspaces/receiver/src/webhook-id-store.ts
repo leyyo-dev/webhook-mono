@@ -19,19 +19,29 @@ export interface WebhookIdStore {
   stop?(): Promise<void>;
   /**
    * Takes an id for a call, for at most `ttlMs` (then another try may take it, e.g. after the pod
-   * died); answers what it found. Atomic: of two calls at once, one gets `claimed`.
+   * died); answers what it found. Atomic: of two calls at once, one gets `claimed`. `token` names
+   * the call that holds the id, for its `release`.
    */
-  claim(key: string, ttlMs: number): Promise<WebhookIdState>;
-  /** Marks a claimed id handled, kept for `keepMs`. */
+  claim(key: string, ttlMs: number, token?: string): Promise<WebhookIdState>;
+  /**
+   * Marks an id handled, kept for `keepMs`, whoever holds it now: the message was handled, also
+   * when the call outlasted its claim.
+   */
   complete(key: string, keepMs: number): Promise<void>;
-  /** Frees a claimed id after its handler failed, so the next try of the sender runs it. */
-  release(key: string): Promise<void>;
+  /**
+   * Frees a claimed id after its handler failed, so the next try of the sender runs it. With the
+   * `token` of the claim only while that call still holds it: an id handled meanwhile, or held by
+   * another call (this one outlasted its claim), stays.
+   */
+  release(key: string, token?: string): Promise<void>;
 }
 
 /** An id of the memory store: running or done, until when. */
 interface IdEntry {
   readonly state: 'running' | 'done';
   readonly untilMs: number;
+  /** The call that holds it, while it runs. */
+  readonly token?: string | undefined;
 }
 
 /** The most ids a memory store keeps; the oldest go first. */
@@ -42,13 +52,13 @@ class MemoryWebhookIdStoreImpl implements WebhookIdStore {
   readonly name = 'memory';
   private readonly _ids = new Map<string, IdEntry>();
 
-  claim(key: string, ttlMs: number): Promise<WebhookIdState> {
+  claim(key: string, ttlMs: number, token?: string): Promise<WebhookIdState> {
     const now = Date.now();
     const found = this._ids.get(key);
     if (found !== undefined && found.untilMs > now) {
       return Promise.resolve(found.state);
     }
-    this._set(key, { state: 'running', untilMs: now + ttlMs });
+    this._set(key, { state: 'running', untilMs: now + ttlMs, token });
     return Promise.resolve('claimed');
   }
 
@@ -57,8 +67,10 @@ class MemoryWebhookIdStoreImpl implements WebhookIdStore {
     return Promise.resolve();
   }
 
-  release(key: string): Promise<void> {
-    this._ids.delete(key);
+  release(key: string, token?: string): Promise<void> {
+    if (token === undefined || this._ids.get(key)?.token === token) {
+      this._ids.delete(key);
+    }
     return Promise.resolve();
   }
 

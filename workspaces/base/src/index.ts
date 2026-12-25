@@ -31,6 +31,7 @@ export type {
   ClaimDueOptions,
   DeliveryFilter,
   DeliveryUpdate,
+  EndpointCondition,
   EndpointPatch,
   PageRequest,
   StorePage,

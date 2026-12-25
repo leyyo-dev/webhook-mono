@@ -25,6 +25,7 @@ import type { WebhookDeliveryEvent, WebhookEndpointEvent, WebhookHook } from './
 import { webhookMetrics } from './metrics.ts';
 import type {
   DeliveryUpdate,
+  EndpointCondition,
   EndpointPatch,
   WebhookAttemptRecord,
   WebhookDeliveryRecord,
@@ -69,6 +70,8 @@ export interface WebhookSender {
 interface RoundState {
   readonly store: WebhookStore;
   readonly at: Date;
+  /** When the claims of the round began (`performance.now()`). */
+  readonly claimedAt: number;
   readonly options: WebhookSettings;
   readonly endpoints: Map<string, Promise<WebhookEndpointRecord | undefined>>;
   readonly messages: Map<string, Promise<WebhookMessageRecord | undefined>>;
@@ -146,6 +149,7 @@ class WebhookSenderImpl implements WebhookSender {
     const at = time ?? (store.now === undefined ? new Date() : await store.now());
     const options = settings.get(WebhookSettings);
     await this._prune(store, at, options);
+    const claimedAt = performance.now();
     const claimed = await store.claimDue({
       now: at,
       limit: Math.max(1, options.batchSize),
@@ -155,6 +159,7 @@ class WebhookSenderImpl implements WebhookSender {
     const state: RoundState = {
       store,
       at,
+      claimedAt,
       options,
       endpoints: new Map(),
       messages: new Map(),
@@ -163,15 +168,25 @@ class WebhookSenderImpl implements WebhookSender {
     };
     const round = emptyRound();
     const queue = [...claimed];
+    const errors: unknown[] = [];
     const worker = async (): Promise<void> => {
       for (let delivery = queue.shift(); delivery !== undefined; delivery = queue.shift()) {
-        const outcome = await this._deliver(state, delivery);
-        round[outcome]++;
-        webhookMetrics.finished(outcome);
+        try {
+          const outcome = await this._deliver(state, delivery);
+          round[outcome]++;
+          webhookMetrics.finished(outcome);
+        } catch (e) {
+          // The store failed: no new call starts, the ones on their way end before the round does.
+          errors.push(e);
+          await this._giveBack(state, queue.splice(0));
+        }
       }
     };
     const workers = Math.min(Math.max(1, options.concurrency), queue.length);
     await Promise.all(Array.from({ length: workers }, () => worker()));
+    if (errors.length > 0) {
+      throw errors[0];
+    }
     return round;
   }
 
@@ -304,6 +319,21 @@ class WebhookSenderImpl implements WebhookSender {
     await store.pruneAttempts(new Date(at.getTime() - Math.max(0, options.attemptTtlMs)));
   }
 
+  /** Puts claimed deliveries back untried; one that cannot be waits for the end of its claim. */
+  private async _giveBack(
+    { store, at }: RoundState,
+    deliveries: readonly WebhookDeliveryRecord[],
+  ): Promise<void> {
+    for (const delivery of deliveries) {
+      try {
+        await store.postpone(delivery.id, this._owner, at);
+      } catch (e) {
+        log.warn('claimed webhook deliveries wait for the end of their claim', e);
+        return;
+      }
+    }
+  }
+
   /** One claimed delivery: its checks, its call, and what is written after. */
   private async _deliver(
     state: RoundState,
@@ -311,28 +341,17 @@ class WebhookSenderImpl implements WebhookSender {
   ): Promise<DeliveryOutcome> {
     const { store, at, options } = state;
     let endpoint = await this._endpointOf(state, delivery.endpointId);
-    if (endpoint === undefined) {
-      return this._die(state, delivery, 'endpoint-removed');
+    if (endpoint?.status === 'paused' && !this._isResting(endpoint, at)) {
+      // Unless its owner changed it meanwhile; then it is taken as it is now.
+      endpoint = await this._updateEndpoint(
+        state,
+        endpoint.id,
+        { status: 'active', pausedUntil: null, updatedAt: at.toISOString() },
+        { status: 'paused', pausedUntil: endpoint.pausedUntil ?? null },
+      );
     }
-    if (endpoint.status === 'disabled') {
-      return this._die(state, delivery, 'endpoint-disabled');
-    }
-    if (endpoint.status === 'paused') {
-      const until =
-        endpoint.pausedUntil === undefined ? undefined : Date.parse(endpoint.pausedUntil);
-      if (until === undefined || until > at.getTime()) {
-        const nextAt = new Date(until ?? at.getTime() + Math.max(1, options.pauseMs));
-        await store.postpone(delivery.id, this._owner, nextAt);
-        return 'postponed';
-      }
-      endpoint = await this._updateEndpoint(state, endpoint.id, {
-        status: 'active',
-        pausedUntil: null,
-        updatedAt: at.toISOString(),
-      });
-      if (endpoint === undefined) {
-        return this._die(state, delivery, 'endpoint-removed');
-      }
+    if (endpoint?.status !== 'active') {
+      return this._setAside(state, delivery, endpoint);
     }
     const endpointId = endpoint.id;
     // The place is taken before the next await, so a parallel worker sees it.
@@ -363,21 +382,65 @@ class WebhookSenderImpl implements WebhookSender {
       // A try of this round may have paused or disabled the endpoint meanwhile (its write is in the
       // round's cache); a call already on its way finishes, the next ones wait or die.
       const latest = await this._endpointOf(state, endpointId);
-      if (latest?.status === 'disabled' || latest === undefined) {
-        return await this._die(
-          state,
-          delivery,
-          latest === undefined ? 'endpoint-removed' : 'endpoint-disabled',
-        );
+      if (latest?.status !== 'active') {
+        return await this._setAside(state, delivery, latest);
       }
-      if (latest.status === 'paused' && latest.pausedUntil !== undefined) {
-        await store.postpone(delivery.id, this._owner, new Date(latest.pausedUntil));
+      // The rest of the round when its receivers are slow: past its claim another pod would send
+      // the same delivery, so it goes back and the next round claims it anew.
+      if (!this._isCovered(state)) {
+        await store.postpone(delivery.id, this._owner, at);
         return 'postponed';
       }
       return await this._try(state, { delivery, endpoint, message, url, secrets });
     } finally {
       state.busy.set(endpointId, (state.busy.get(endpointId) ?? 1) - 1);
     }
+  }
+
+  /** Whether the pause of an endpoint still runs at `at`; one without an end does. */
+  private _isResting(endpoint: WebhookEndpointRecord, at: Date): boolean {
+    return endpoint.pausedUntil === undefined || Date.parse(endpoint.pausedUntil) > at.getTime();
+  }
+
+  /** What becomes of a delivery whose endpoint is not active: it dies, or waits for a paused one. */
+  private _setAside(
+    state: RoundState,
+    delivery: WebhookDeliveryRecord,
+    endpoint: WebhookEndpointRecord | undefined,
+  ): Promise<DeliveryOutcome> {
+    if (endpoint?.status !== 'paused') {
+      const error = endpoint === undefined ? 'endpoint-removed' : 'endpoint-disabled';
+      return this._die(state, delivery, error);
+    }
+    const { pausedUntil } = endpoint;
+    return this._hold(
+      state,
+      delivery,
+      pausedUntil === undefined ? undefined : Date.parse(pausedUntil),
+    );
+  }
+
+  /**
+   * Puts a delivery of a paused endpoint back, held: `resume` makes it due at once. It is looked
+   * at again after `pauseMs` at the latest, so one held just as the endpoint was resumed never
+   * waits for the end of a long pause.
+   */
+  private async _hold(
+    state: RoundState,
+    delivery: WebhookDeliveryRecord,
+    until: number | undefined,
+  ): Promise<DeliveryOutcome> {
+    const latest = state.at.getTime() + Math.max(1, state.options.pauseMs);
+    const nextAt = new Date(Math.min(until ?? latest, latest));
+    await state.store.postpone(delivery.id, this._owner, nextAt, { isHeld: true });
+    return 'postponed';
+  }
+
+  /** Whether the claims of the round still hold for a whole call (`timeoutMs`). */
+  private _isCovered(state: RoundState): boolean {
+    // `start` refuses a lease no longer than a call; a round run without it sends all the same.
+    const spareMs = state.options.leaseMs - state.options.timeoutMs;
+    return spareMs <= 0 || performance.now() - state.claimedAt <= spareMs;
   }
 
   /**
@@ -569,13 +632,19 @@ class WebhookSenderImpl implements WebhookSender {
     if (streak === current.failureStreak && failingSince === current.failingSince && !isPaused) {
       return;
     }
-    await this._updateEndpoint(state, endpointId, {
-      failureStreak: streak,
-      failingSince,
-      ...(isPaused ? { status: 'paused', pausedUntil } : {}),
-      updatedAt: now,
-    });
-    if (isPaused) {
+    const written = await this._updateEndpoint(
+      state,
+      endpointId,
+      {
+        failureStreak: streak,
+        failingSince,
+        ...(isPaused ? { status: 'paused', pausedUntil } : {}),
+        updatedAt: now,
+      },
+      isPaused ? { status: 'active' } : undefined,
+    );
+    // Not when its owner paused or disabled it meanwhile.
+    if (isPaused && written?.status === 'paused' && written.pausedUntil === pausedUntil) {
       this._endpointEvent('endpointPaused', current, { failureStreak: streak, pausedUntil }, at);
     }
   }
@@ -589,13 +658,22 @@ class WebhookSenderImpl implements WebhookSender {
     if (endpoint.status === 'disabled') {
       return;
     }
-    await this._updateEndpoint(state, endpoint.id, {
-      status: 'disabled',
-      disabledReason: reason,
-      pausedUntil: null,
-      failureStreak: endpoint.failureStreak,
-      updatedAt: state.at.toISOString(),
-    });
+    const written = await this._updateEndpoint(
+      state,
+      endpoint.id,
+      {
+        status: 'disabled',
+        disabledReason: reason,
+        pausedUntil: null,
+        failureStreak: endpoint.failureStreak,
+        updatedAt: state.at.toISOString(),
+      },
+      { status: endpoint.status },
+    );
+    if (written?.disabledReason !== reason) {
+      // Its owner changed it meanwhile, or it is gone; the next failure looks again.
+      return;
+    }
     log.warn('a webhook endpoint was disabled', { endpointId: endpoint.id, reason });
     this._endpointEvent(
       'endpointDisabled',
@@ -655,8 +733,9 @@ class WebhookSenderImpl implements WebhookSender {
     state: RoundState,
     id: string,
     patch: EndpointPatch,
+    only?: EndpointCondition,
   ): Promise<WebhookEndpointRecord | undefined> {
-    const updated = state.store.updateEndpoint(id, patch);
+    const updated = state.store.updateEndpoint(id, patch, only);
     state.endpoints.set(id, updated);
     return updated;
   }

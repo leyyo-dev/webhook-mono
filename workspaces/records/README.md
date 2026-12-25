@@ -127,7 +127,9 @@ The namespace `webhook` of the record layer; the prefix is `RECORD_TABLE_PREFIX`
   leaves a marked message nobody sees; its deliveries die after the five minutes (see
   `limits.md`).
 - The write of a try changes the delivery first and adds its attempt after; an attempt lost in
-  between is only missing from the log.
+  between is only missing from the log. **Behaviour change (2026-12-25):** the same when writing the
+  attempt fails: a warning, and the endpoint's health and the `deliveryDead` hook follow as usual
+  (webhook-t196).
 - The lists page with the record layer's `find` (`offset`, ordered by `createdAt` and the id, both
   in the indexes) and take their total from its `count`; `endpointsOf` and `listAttempts` read every
   page. The claim and the prune pass the sender's time to the layer (`claimDue({ now })`,

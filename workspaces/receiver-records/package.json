@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-receiver-records",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The durable store of webhook ids of @leyyo/webhook-receiver on the system records of @leyyo/record: a message runs once across every pod, on any record store",
   "keywords": [
     "leyyo",
@@ -59,13 +59,18 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^2.0.144",
-    "@leyyo/record": "^0.1.1",
+    "@leyyo/record": "^0.1.27",
     "@leyyo/webhook-receiver": "^0.1.9"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.144",
-    "@leyyo/record": "^0.1.1",
+    "@leyyo/record": "^0.1.27",
+    "@leyyo/record-mysql": "^0.1.15",
+    "@leyyo/record-postgres": "^0.1.13",
     "@leyyo/server": "^2.0.34",
+    "@leyyo/sql": "^2.0.58",
+    "@leyyo/sql-mysql": "^2.0.20",
+    "@leyyo/sql-postgres": "^2.0.23",
     "@leyyo/test": "^2.0.32",
     "@leyyo/webhook-receiver": "*",
     "@leyyo/webhook-signature": "*"

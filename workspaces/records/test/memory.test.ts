@@ -7,6 +7,7 @@ import {
   config,
   provider,
   SchemaConfig,
+  ServiceUnavailableError,
   scheduledRounds,
   settings,
   testResets,
@@ -340,6 +341,7 @@ describe('the sender on the records store', () => {
   const T0 = new Date(T);
   let receiver: MemoryWebhookReceiver;
   let entity: RecordStore;
+  let webhookStore: RecordsWebhookStore;
   let storeClock: number;
 
   beforeEach(async () => {
@@ -358,6 +360,7 @@ describe('the sender on the records store', () => {
     storeClock = 0;
     const made = await memoryStore({ clockRefreshMs: 0 }, () => Date.now() + storeClock);
     entity = made.entity;
+    webhookStore = made.store;
     webhooks.attach('main', made.store);
     receiver = memoryWebhookReceiver();
     MemoryHttpClientProvider.create().client({ timeoutMs: 1000 }).handle(receiver.handle).attach();
@@ -379,6 +382,22 @@ describe('the sender on the records store', () => {
     webhookEndpoints.create({ owner: 'org-1', url: 'https://hooks.example.com/in', types });
 
   const paid = { owner: 'org-1', type: 'invoices.invoice-paid', data: { invoiceId: 'inv-1' } };
+
+  test('[webhook-t196] an attempt that cannot be written is only missing from the log: the dead delivery is told and its endpoint paused', async () => {
+    settings.$testSet(WebhookSettings, { jitter: 0, schedule: [], pauseAfter: 1 });
+    const { endpoint: created } = await endpoint(['*']);
+    const dead: string[] = [];
+    webhooks.hook({ deliveryDead: (e) => void dead.push(e.deliveryId) });
+    receiver.answer = () => ({ status: 500, headers: {}, body: new Uint8Array() });
+    await webhooks.emit(paid);
+    vi.spyOn(webhookStore.attempts, 'insertIfAbsent').mockRejectedValueOnce(
+      new ServiceUnavailableError({ store: 'records' }),
+    );
+    assert.equal((await webhooks.runDue()).dead, 1);
+    await testTool.settle();
+    assert.equal(dead.length, 1);
+    assert.equal((await webhookEndpoints.find(created.id))?.status, 'paused');
+  });
 
   test('[webhook-t139] a sender round that runs while an emit is writing puts its deliveries back and sends them once the emit is done', async () => {
     await endpoint(['invoices.*']);
