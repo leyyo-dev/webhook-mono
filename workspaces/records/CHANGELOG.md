@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13 (2026-12-25)
+
+raise the ranges of packages whose newer names are imported
+
 ## 0.1.12 (2026-12-25)
 
 webhook: signatures, repeats and delivery hold; ids outside the caller's transaction
