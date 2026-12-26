@@ -117,7 +117,7 @@ export interface WebhookStore {
   open(): Promise<void>;
   /**
    * The store's clock. The sender's rounds take their time from it (the `now` of `claimDue`, the
-   * end of a claim, the cutoff of `pruneAttempts`), so pods whose clocks differ agree on due times
+   * end of a claim, the cutoffs of the prunes), so pods whose clocks differ agree on due times
    * and claims; without it the rounds use the process clock.
    */
   now?(): Promise<Date>;
@@ -205,4 +205,10 @@ export interface WebhookStore {
   listAttempts(deliveryId: string): Promise<readonly WebhookAttemptRecord[]>;
   /** Removes the attempts made before `before`; gives how many. */
   pruneAttempts(before: Date): Promise<number>;
+  /**
+   * Removes the deliveries done (`doneAt`) before `before`, then the messages made before it that
+   * have no delivery left, at most `limit` messages; gives how many messages. A delivery that
+   * waits (`pending`, `failed`) stays, and its message with it.
+   */
+  pruneMessages(before: Date, limit: number): Promise<number>;
 }

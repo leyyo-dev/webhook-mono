@@ -55,6 +55,13 @@ export class WebhookSettings {
   /** How long the attempts of a delivery are kept, in milliseconds. */
   @Field('leyyo.core.Integer')
   attemptTtlMs = 604_800_000;
+  /**
+   * How long a message and its deliveries are kept once every delivery is done, in milliseconds
+   * (30 days); a delivery that still waits is never removed. After it the message can no longer be
+   * replayed, and a key it was emitted with sends again.
+   */
+  @Field('leyyo.core.Integer')
+  messageTtlMs = 2_592_000_000;
   /** The largest body of a message, in bytes. */
   @Field('leyyo.core.Integer')
   maxBodyBytes = 262_144;

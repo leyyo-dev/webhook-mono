@@ -365,5 +365,42 @@ export function webhookStoreSuite(name: string, create: () => Promise<WebhookSto
       );
       assert.equal(await store.pruneAttempts(at(150)), 0);
     });
+
+    test('[webhook-t197] prunes the done deliveries and the messages none is left of; a waiting delivery keeps its message', async () => {
+      const store = await create();
+      const done = (id: string, messageId: string, seconds: number): WebhookDeliveryRecord => {
+        const delivery: { nextAt?: string } & WebhookDeliveryRecord = deliveryOf(id, 0, {
+          messageId,
+          status: 'succeeded',
+          doneAt: iso(seconds),
+        });
+        delete delivery.nextAt;
+        return delivery;
+      };
+      // The oldest one waits, so it must not stop the ones after it.
+      await store.addMessage(messageOf('msg-1'), [
+        done('d-1', 'msg-1', 10),
+        deliveryOf('d-2', 900),
+      ]);
+      await store.addMessage(messageOf('msg-2', { createdAt: iso(1) }), [done('d-3', 'msg-2', 20)]);
+      await store.addMessage(messageOf('msg-3', { createdAt: iso(2) }), []);
+      await store.addMessage(messageOf('msg-4', { createdAt: iso(3) }), [
+        done('d-4', 'msg-4', 200),
+      ]);
+      await store.addMessage(messageOf('msg-5', { createdAt: iso(300) }), []);
+      assert.equal(await store.pruneMessages(at(150), 1), 1);
+      assert.equal(await store.pruneMessages(at(150), 10), 1);
+      assert.equal(await store.pruneMessages(at(150), 10), 0);
+      const left: string[] = [];
+      for (const id of ['msg-1', 'msg-2', 'msg-3', 'msg-4', 'msg-5']) {
+        if ((await store.findMessage(id)) !== undefined) {
+          left.push(id);
+        }
+      }
+      assert.deepEqual(left, ['msg-1', 'msg-4', 'msg-5']);
+      const kept = await store.listDeliveries({ owner: 'org-1' }, { limit: 10, offset: 0 });
+      assert.deepEqual(kept.items.map((d) => d.id).sort(), ['d-2', 'd-4']);
+      assert.equal((await store.findDelivery('d-4'))?.doneAt, iso(200));
+    });
   });
 }

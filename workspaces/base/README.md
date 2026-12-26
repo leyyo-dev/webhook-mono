@@ -182,6 +182,11 @@ and `webhook-signature`, `content-type: application/json` and the `user-agent` o
   by `webhook-id` and reads `timestamp`, or fetches the current state.
 - The attempts of a delivery (status, duration, the first 1 KiB of the answer) are kept for
   `attemptTtlMs` (7 days).
+- **Messages and deliveries are removed** `messageTtlMs` (30 days) after a delivery succeeded or
+  died; a message goes once none of its deliveries is left. A delivery that still waits is never
+  removed, however old, and keeps its message (webhook-t197). A removed message cannot be
+  replayed, and a `key` it was emitted with sends again (webhook-t198): raise the setting when a
+  key must hold longer. The sender removes them itself, 500 messages a round at most.
 
 ```ts
 await webhooks.replay(messageId); // to every endpoint that takes it, with the same webhook-id
@@ -265,6 +270,7 @@ owner as a label (webhook-t159).
 | `pauseMs`        | 1800000         | how long the pause lasts                                           |
 | `disableAfterMs` | 432000000       | failing without a success before the endpoint is disabled          |
 | `attemptTtlMs`   | 604800000       | how long attempts are kept                                         |
+| `messageTtlMs`   | 2592000000      | how long a message is kept once its deliveries are done            |
 | `maxBodyBytes`   | 262144          | the largest body                                                   |
 | `rotationMs`     | 86400000        | how long the previous secret still signs                           |
 | `userAgent`      | `leyyo-webhook` | the `user-agent` of the calls                                      |

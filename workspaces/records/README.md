@@ -104,6 +104,7 @@ The namespace `webhook` of the record layer; the prefix is `RECORD_TABLE_PREFIX`
 | `finishTry`                       | `update` at the revision while the pod holds the claim, then `insertIfAbsent` of the attempt                                                                           |
 | `listEndpoints`, `listDeliveries` | a query on the indexes with `offset`, and its count                                                                                                                    |
 | `pruneAttempts`                   | `expire` of the record layer on `atMs`: one `DELETE` where the store has it, else a sweep by revision                                                                  |
+| `pruneMessages`                   | `expire` of the done deliveries on `doneMs`, then `remove` of each older message that no delivery names                                                                |
 
 ## How it works
 

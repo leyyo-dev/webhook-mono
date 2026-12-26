@@ -226,6 +226,22 @@ class MemoryWebhookStore implements WebhookStore {
     return Promise.resolve(removed);
   }
 
+  pruneMessages(before: Date, limit: number): Promise<number> {
+    for (const [id, delivery] of this._deliveries) {
+      if (delivery.doneAt !== undefined && Date.parse(delivery.doneAt) < before.getTime()) {
+        this._deliveries.delete(id);
+      }
+    }
+    const used = new Set([...this._deliveries.values()].map((d) => d.messageId));
+    const old = [...this._messages.values()]
+      .filter((m) => Date.parse(m.createdAt) < before.getTime() && !used.has(m.id))
+      .slice(0, Math.max(0, limit));
+    for (const message of old) {
+      this._messages.delete(message.id);
+    }
+    return Promise.resolve(old.length);
+  }
+
   /** Whether a claim of the delivery holds at `now`. */
   private _isClaimed(delivery: WebhookDeliveryRecord, now: number): boolean {
     return delivery.claimedUntil !== undefined && Date.parse(delivery.claimedUntil) > now;

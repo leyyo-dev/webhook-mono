@@ -688,6 +688,19 @@ describe('sending', () => {
     await webhooks.runDue(at(700_000));
     assert.equal((await webhooks.listAttempts(delivery?.id ?? '')).length, 0);
   });
+
+  test('[webhook-t198] a message goes with its deliveries `messageTtlMs` after they are done; a key it had sends again', async () => {
+    await endpointFor();
+    assert.equal(new WebhookSettings().messageTtlMs, 30 * 86_400_000);
+    setSettings({ messageTtlMs: 1000 });
+    const { messageId } = await webhooks.emit({ ...paid(), key: 'invoice-1' });
+    assert.equal((await webhooks.runDue(at(0))).succeeded, 1);
+    await webhooks.runDue(at(700_000));
+    assert.equal(await webhooks.findMessage(messageId), undefined);
+    assert.equal((await webhooks.listDeliveries({ messageId })).items.length, 0);
+    await webhooks.emit({ ...paid(), key: 'invoice-1' });
+    assert.equal((await webhooks.runDue(at(700_001))).succeeded, 1);
+  });
 });
 
 describe('endpoints', () => {

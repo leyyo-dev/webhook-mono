@@ -27,6 +27,7 @@
   "leyyo.webhook.WebhookSettings.jitter": "2.0.0",
   "leyyo.webhook.WebhookSettings.leaseMs": "2.0.0",
   "leyyo.webhook.WebhookSettings.maxBodyBytes": "2.0.0",
+  "leyyo.webhook.WebhookSettings.messageTtlMs": "2.0.0",
   "leyyo.webhook.WebhookSettings.pauseAfter": "2.0.0",
   "leyyo.webhook.WebhookSettings.pauseMs": "2.0.0",
   "leyyo.webhook.WebhookSettings.perEndpoint": "2.0.0",

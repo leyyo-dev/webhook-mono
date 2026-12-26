@@ -107,8 +107,10 @@ const log = logger.named('leyyo.webhook.WebhookSender');
 const MAX_REPLY_BYTES = 1_048_576;
 /** The bytes of an answer kept with its attempt. */
 const HEAD_BYTES = 1024;
-/** How often old attempts are removed. */
+/** How often old attempts and messages are removed. */
 const PRUNE_EVERY_MS = 600_000;
+/** The most messages a round removes; when there were as many, the next round goes on. */
+const PRUNE_MESSAGES = 500;
 /**
  * How long the deliveries of a message the store does not give yet wait for it, by their
  * `createdAt`: a store without transactions writes the message first but shows it only once its
@@ -310,13 +312,17 @@ class WebhookSenderImpl implements WebhookSender {
     );
   }
 
-  /** Removes old attempts every 10 minutes. */
+  /** Removes old attempts, deliveries and messages every 10 minutes, or until none is left. */
   private async _prune(store: WebhookStore, at: Date, options: WebhookSettings): Promise<void> {
     if (at.getTime() - this._lastPruneMs < PRUNE_EVERY_MS) {
       return;
     }
     this._lastPruneMs = at.getTime();
     await store.pruneAttempts(new Date(at.getTime() - Math.max(0, options.attemptTtlMs)));
+    const before = new Date(at.getTime() - Math.max(0, options.messageTtlMs));
+    if ((await store.pruneMessages(before, PRUNE_MESSAGES)) >= PRUNE_MESSAGES) {
+      this._lastPruneMs = 0;
+    }
   }
 
   /** Puts claimed deliveries back untried; one that cannot be waits for the end of its claim. */

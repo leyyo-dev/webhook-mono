@@ -105,7 +105,7 @@ webhookSignature.verify({ body, headers, secrets, toleranceMs: 300_000 }); // th
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | endpoint | `id`, `owner`, `url`, `types` (filters), `secret`, `previousSecret` and `previousUntil` (protected; never in a read), `status`, `pausedUntil`, `failureStreak`, `description`, `createdAt`, `updatedAt` |
 | message  | `id`, `owner`, `type`, `data`, `key` (optional), `createdAt`                                                                                                                                            |
-| delivery | `id`, `messageId`, `endpointId`, `status`, `attempt`, `nextAt`, `claimedBy`, `claimedUntil`, `lastStatus`, `lastError`, `doneAt`                                                                        |
+| delivery | `id`, `messageId`, `endpointId`, `status`, `attempt`, `nextAt`, `claimedBy`, `claimedUntil`, `lastStatus`, `lastError`, `doneAt`; removed `messageTtlMs` (30 days) after `doneAt`                       |
 | attempt  | `deliveryId`, `attempt`, `at`, `durationMs`, `status` (the HTTP status or none), `error`, `responseHead` (first 1 KiB); kept `attemptTtlMs` (7 days)                                                    |
 
 - `owner` is the opaque id of whoever owns the endpoints (a tenant, an app, a user); `emit` reaches
@@ -371,6 +371,13 @@ LOCKED` where native, else by revision) needs no other condition; the pod is the
 - **Retention.** `pruneAttempts` is the layer's `expire` on `atMs`, the attempt's time in
   milliseconds (one `DELETE` where native, else a sweep by revision); no TTL is declared, so an
   attempt never reads as missing before the sender prunes it.
+- **Messages and deliveries go too (the user, 2026-12-26).** Until then they were kept for good.
+  `pruneMessages(before, limit)` removes the deliveries done before `messageTtlMs` (30 days,
+  changeable) by `doneMs`, then the older messages no delivery names. The time counts from the end
+  of a delivery, not from the message, so a waiting one is never touched. A round removes 500
+  messages at most and the next goes on, so a long backlog never holds the deliveries up. Two known
+  limits: a replay at the very moment its 30 day old message is removed dies with
+  `message-removed`, and a delivery done before this version has no `doneMs` and stays.
 - **No transaction.** The SQL store wrote a message and its deliveries in one transaction; the
   records store uses the order of section 5 (the message first, marked `isWriting`) on every
   family, as the document store did.

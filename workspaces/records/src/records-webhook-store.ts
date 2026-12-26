@@ -67,15 +67,19 @@ export interface RecordsWebhookStore extends WebhookStore {
 /**
  * A delivery as a record: the delivery without `claimedUntil`, with `dueAt`, its `nextAt` in
  * milliseconds while it may be claimed (`pending`, `failed`), missing otherwise, and `claimUntil`,
- * the end of its claim in milliseconds. `claimedBy` is the claim's token.
+ * the end of its claim in milliseconds. `claimedBy` is the claim's token. A done one has `doneMs`,
+ * its `doneAt` in milliseconds, which `pruneMessages` removes it by.
  */
 const CLAIMS = { due: 'dueAt', token: 'claimedBy', until: 'claimUntil' } as const;
 
 /** How often a change that lost a race (a moved revision) reads the record again. */
 const TRIES = 5;
 
-/** How many held deliveries are made due at a time. */
+/** How many held deliveries are made due, or old messages removed, at a time. */
 const RELEASES = 20;
+
+/** How many old messages a prune looks at together. */
+const PRUNE_PAGE = 100;
 
 /** A record whose fields the store writes. */
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -111,16 +115,18 @@ const deliveryBody = (record: WebhookDeliveryRecord): StoreValue => {
   return bodyOf({
     ...rest,
     ...(isDue && record.nextAt !== undefined ? { dueAt: Date.parse(record.nextAt) } : {}),
+    ...(record.doneAt === undefined ? {} : { doneMs: Date.parse(record.doneAt) }),
     ...(claimedUntil === undefined ? {} : { claimUntil: Date.parse(claimedUntil) }),
   });
 };
 
-/** The delivery of a record: `claimedUntil` back as ISO 8601, without `dueAt` and `claimUntil`. */
+/** The delivery of a record: `claimedUntil` back as ISO 8601, without the times in milliseconds. */
 const deliveryOf = (value: StoreValue): WebhookDeliveryRecord => {
   const copy: StoreValue = { ...value };
   const until = copy['claimUntil'];
   delete copy['dueAt'];
   delete copy['claimUntil'];
+  delete copy['doneMs'];
   if (typeof until === 'number' && typeof copy['claimedBy'] === 'string') {
     copy['claimedUntil'] = new Date(until).toISOString();
   } else {
@@ -155,7 +161,11 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
       name: 'endpoints',
       indexes: [{ name: 'owner', fields: ['owner', 'createdAt', 'id'] }],
     });
-    this.messages = RecordCollection.define({ ...base, name: 'messages' });
+    this.messages = RecordCollection.define({
+      ...base,
+      name: 'messages',
+      indexes: [{ name: 'created', fields: ['createdAt', 'id'] }],
+    });
     this.deliveries = RecordCollection.define({
       ...base,
       name: 'deliveries',
@@ -165,6 +175,7 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
         { name: 'endpoint', fields: ['endpointId', 'createdAt', 'id'] },
         { name: 'message', fields: ['messageId'] },
         { name: 'status', fields: ['status', 'createdAt', 'id'] },
+        { name: 'done', fields: ['doneMs'] },
       ],
     });
     this.attempts = RecordCollection.define({
@@ -179,7 +190,7 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
 
   /**
    * Finds the record store and checks that it gives the clock, `claimDue` (the deliveries) and
-   * `expire` (the attempts). `start()` of each collection makes it where `WEBHOOK_SCHEMA_ON_START`,
+   * `expire` (the attempts and the done deliveries). `start()` of each collection makes it where `WEBHOOK_SCHEMA_ON_START`,
    * else `SCHEMA_ON_START`, says so (development and test) and checks that it and its indexes
    * exist, so in staging and production the start stops until `leyyo run core.schema` made them.
    * @throws {DeveloperError} `leyyo.record.missing-collection`,
@@ -199,12 +210,13 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
       );
     return Promise.resolve([
       plan(this.endpoints, ['owner (owner, createdAt, id)']),
-      plan(this.messages, []),
+      plan(this.messages, ['created (createdAt, id)']),
       plan(this.deliveries, [
         'owner (owner, createdAt, id)',
         'endpoint (endpointId, createdAt, id)',
         'message (messageId)',
         'status (status, createdAt, id)',
+        'done (doneMs)',
         'due (dueAt)',
       ]),
       plan(this.attempts, ['delivery (deliveryId, attempt)', 'at (atMs)']),
@@ -487,6 +499,60 @@ class RecordsWebhookStoreImpl implements RecordsWebhookStore {
   async pruneAttempts(before: Date): Promise<number> {
     const removed = await this.attempts.expire({ field: 'atMs', now: before.getTime() - 1 });
     return Math.max(0, removed);
+  }
+
+  /**
+   * Removes the done deliveries with the expiry of the record layer on `doneMs`, then walks the
+   * messages made before `before`, the oldest first, and removes those no delivery names. The ones
+   * a waiting delivery holds are passed over, so they never stop the walk.
+   */
+  async pruneMessages(before: Date, limit: number): Promise<number> {
+    await this.deliveries.expire({ field: 'doneMs', now: before.getTime() - 1 });
+    let removed = 0;
+    let passed = 0;
+    while (removed < limit) {
+      const size = Math.min(PRUNE_PAGE, limit - removed);
+      const page = await this.messages.find({
+        where: [{ path: 'createdAt', op: 'lt', values: [before.toISOString()] }],
+        orderBy: [
+          { path: 'createdAt', direction: 'asc' },
+          { path: 'id', direction: 'asc' },
+        ],
+        limit: size,
+        offset: passed,
+      });
+      let gone = 0;
+      for (let index = 0; index < page.length; index += RELEASES) {
+        const done = await Promise.all(
+          page.slice(index, index + RELEASES).map((m) => this._pruneMessage(m)),
+        );
+        gone += done.filter(Boolean).length;
+      }
+      removed += gone;
+      passed += page.length - gone;
+      if (page.length < size) {
+        break;
+      }
+    }
+    return removed;
+  }
+
+  /** Removes a message unless a delivery names it or another pod removed or changed it. */
+  private async _pruneMessage(message: SystemRecord): Promise<boolean> {
+    if (
+      (await this.deliveries.count([{ path: 'messageId', op: 'eq', values: [message.key] }])) > 0
+    ) {
+      return false;
+    }
+    try {
+      await this.messages.remove(message.key, message.revision);
+      return true;
+    } catch (e) {
+      if (e instanceof RecordConflictError) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   private _all(): readonly RecordCollection[] {

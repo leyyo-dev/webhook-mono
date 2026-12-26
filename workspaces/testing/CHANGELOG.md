@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.9 (2026-12-26)
+
+Remove done webhook deliveries and their messages after 30 days
+
 ## 0.1.8 (2026-12-25)
 
 raise the ranges of packages whose newer names are imported

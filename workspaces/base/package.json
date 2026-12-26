@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "description": "Webhooks of the Leyyo platform: endpoints that users register, signed deliveries with retries, pauses and replays, in a store the application attaches",
   "keywords": [
     "leyyo",
