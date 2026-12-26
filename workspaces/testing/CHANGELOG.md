@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10 (2026-12-26)
+
+Give two webhook tests numbers of their own
+
 ## 0.1.9 (2026-12-26)
 
 Remove done webhook deliveries and their messages after 30 days

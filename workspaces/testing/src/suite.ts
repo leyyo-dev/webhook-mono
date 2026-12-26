@@ -366,7 +366,7 @@ export function webhookStoreSuite(name: string, create: () => Promise<WebhookSto
       assert.equal(await store.pruneAttempts(at(150)), 0);
     });
 
-    test('[webhook-t197] prunes the done deliveries and the messages none is left of; a waiting delivery keeps its message', async () => {
+    test('[webhook-t199] prunes the done deliveries and the messages none is left of; a waiting delivery keeps its message', async () => {
       const store = await create();
       const done = (id: string, messageId: string, seconds: number): WebhookDeliveryRecord => {
         const delivery: { nextAt?: string } & WebhookDeliveryRecord = deliveryOf(id, 0, {

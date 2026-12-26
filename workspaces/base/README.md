@@ -184,8 +184,8 @@ and `webhook-signature`, `content-type: application/json` and the `user-agent` o
   `attemptTtlMs` (7 days).
 - **Messages and deliveries are removed** `messageTtlMs` (30 days) after a delivery succeeded or
   died; a message goes once none of its deliveries is left. A delivery that still waits is never
-  removed, however old, and keeps its message (webhook-t197). A removed message cannot be
-  replayed, and a `key` it was emitted with sends again (webhook-t198): raise the setting when a
+  removed, however old, and keeps its message (webhook-t199). A removed message cannot be
+  replayed, and a `key` it was emitted with sends again (webhook-t200): raise the setting when a
   key must hold longer. The sender removes them itself, 500 messages a round at most.
 
 ```ts

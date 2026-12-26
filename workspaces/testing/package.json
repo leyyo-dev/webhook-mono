@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-testing",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "The shared tests of the webhook packages of the Leyyo platform, on Vitest (webhookStoreSuite): a dev dependency of their tests, never of production code",
   "keywords": [
     "leyyo",
