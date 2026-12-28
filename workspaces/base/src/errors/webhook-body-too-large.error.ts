@@ -1,5 +1,5 @@
 import { ContentTooLargeError, ErrorDef } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The body of a message is larger than `maxBodyBytes` of `WebhookSettings`; nothing was kept. */
 @ErrorDef(FQN, {

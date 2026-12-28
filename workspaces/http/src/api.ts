@@ -28,7 +28,7 @@ import type {
   WebhookEndpoint,
   WebhookMessage,
 } from '@leyyo/webhook-types';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** An endpoint named in the path. */
 export class EndpointPath {

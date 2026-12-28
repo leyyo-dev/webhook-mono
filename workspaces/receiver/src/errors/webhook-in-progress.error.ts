@@ -1,5 +1,5 @@
 import { ConflictError, ErrorDef } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * Another call with the same webhook id is still being handled: the sender tried again before the

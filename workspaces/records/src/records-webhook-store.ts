@@ -23,6 +23,7 @@ import {
   type WebhookMessageRecord,
   type WebhookStore,
 } from '@leyyo/webhook';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The namespace of the collections: the tables are `{prefix}webhook_endpoints` and so on. */
 export const WEBHOOK_RECORDS_NAMESPACE = 'webhook';
@@ -87,7 +88,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 /** What a change of one record does with what it read. */
 type Change<T> = { readonly write: StoreValue; readonly result: T } | { readonly result: T };
 
-const log = logger.named('leyyo.webhook.records.RecordsWebhookStore');
+const log = logger.named(FQN.of('RecordsWebhookStore'));
 
 /** A value without `undefined` fields, as a record body. */
 const bodyOf = (value: object): StoreValue => JSON.parse(JSON.stringify(value)) as StoreValue;

@@ -7,12 +7,12 @@ import {
   webhookSchemes,
   type WebhookScheme,
 } from '@leyyo/webhook-signature';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { WebhookInProgressError } from './errors/webhook-in-progress.error.ts';
 import type { WebhookIdStore } from './webhook-id-store.ts';
 import { webhookReceivers, WEBHOOK_RECEIVER_DEFAULT_NAME } from './webhook-receivers.ts';
 
-const log = logger.named('leyyo.webhook.receiver.VerifyWebhook');
+const log = logger.named(FQN.of('VerifyWebhook'));
 
 /**
  * How long a handled message is kept by default: 24 hours, longer than the retries of the senders.

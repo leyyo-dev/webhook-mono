@@ -31,6 +31,7 @@ import {
   type WebhookAttachOptions,
 } from './webhook-store-holder.ts';
 import { WebhookSettings } from './webhook.settings.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What `emit` takes. */
 export interface EmitInput {
@@ -71,7 +72,7 @@ export type { SendRound } from './webhook-sender.ts';
 const DEFAULT_PAGE = 20;
 const MAX_PAGE = 100;
 
-const log = logger.named('leyyo.webhook.Webhooks');
+const log = logger.named(FQN.of('Webhooks'));
 
 /** The messages of the process and their deliveries. */
 export interface Webhooks {

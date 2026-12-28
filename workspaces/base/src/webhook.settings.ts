@@ -1,5 +1,5 @@
 import { Field, Settings } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * How webhooks are sent; changeable while the application runs:

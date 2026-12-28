@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   WEBHOOK_RECEIVER_RECORDS_NAME,

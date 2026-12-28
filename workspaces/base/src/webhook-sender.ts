@@ -35,6 +35,7 @@ import type {
 } from './store.ts';
 import { webhookStoreHolder } from './webhook-store-holder.ts';
 import { WebhookSettings } from './webhook.settings.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What one round did, by outcome. */
 export type SendRound = Readonly<Record<DeliveryOutcome, number>>;
@@ -101,7 +102,7 @@ interface TryEnd {
   readonly retryAfter?: RetryAfter;
 }
 
-const log = logger.named('leyyo.webhook.WebhookSender');
+const log = logger.named(FQN.of('WebhookSender'));
 
 /** The most bytes of an answer the sender reads; a longer one fails the try. */
 const MAX_REPLY_BYTES = 1_048_576;

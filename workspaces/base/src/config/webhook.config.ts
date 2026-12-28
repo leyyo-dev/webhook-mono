@@ -1,5 +1,5 @@
 import { Config, Field, Secret } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The ed25519 keys of asymmetric signatures (`WEBHOOK_SIGNING_KEYS`): `whsk_` secret keys of

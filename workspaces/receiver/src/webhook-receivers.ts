@@ -8,6 +8,7 @@ import {
 } from '@leyyo/core';
 import { WebhookReceiverMemoryConfig } from './config/webhook-receiver-memory.config.ts';
 import { memoryWebhookIdStore, type WebhookIdStore } from './webhook-id-store.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The name of the store `webhookReceivers.get()` answers, and `@VerifyWebhook` uses, by default. */
 export const WEBHOOK_RECEIVER_DEFAULT_NAME = 'main';
@@ -86,7 +87,7 @@ interface Attached {
 
 const NAME = /^[a-z][a-z0-9-]{0,62}$/;
 
-const log = logger.named('leyyo.webhook.receiver.WebhookReceivers');
+const log = logger.named(FQN.of('WebhookReceivers'));
 
 class WebhookReceiversImpl implements WebhookReceivers {
   private readonly _stores = new Map<string, Attached>();
