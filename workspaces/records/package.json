@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-records",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "The store of @leyyo/webhook on the system records of @leyyo/record: endpoints, messages, deliveries and attempts in four collections of any record store, claimed with a lease",
   "keywords": [
     "leyyo",
@@ -41,7 +41,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -57,17 +57,17 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/record": "^0.1.27",
     "@leyyo/webhook": "^0.1.20"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/document": "^2.0.37",
-    "@leyyo/document-couchbase": "^2.0.15",
-    "@leyyo/document-mongodb": "^2.0.17",
-    "@leyyo/http": "^2.0.52",
-    "@leyyo/protect": "^2.0.20",
+    "@leyyo/core": "^2.0.321",
+    "@leyyo/document": "^2.0.59",
+    "@leyyo/document-couchbase": "^2.0.39",
+    "@leyyo/document-mongodb": "^2.0.40",
+    "@leyyo/http": "^2.0.75",
+    "@leyyo/protect": "^2.0.35",
     "@leyyo/record": "^0.1.27",
     "@leyyo/record-couchbase": "^0.1.0",
     "@leyyo/record-mongodb": "^0.1.0",
@@ -75,11 +75,11 @@
     "@leyyo/record-mysql": "^0.1.0",
     "@leyyo/record-oracle": "^0.1.0",
     "@leyyo/record-postgres": "^0.1.0",
-    "@leyyo/sql": "^2.0.41",
-    "@leyyo/sql-mssql": "^2.0.22",
-    "@leyyo/sql-mysql": "^2.0.20",
-    "@leyyo/sql-oracle": "^2.0.24",
-    "@leyyo/sql-postgres": "^2.0.33",
+    "@leyyo/sql": "^2.0.62",
+    "@leyyo/sql-mssql": "^2.0.39",
+    "@leyyo/sql-mysql": "^2.0.38",
+    "@leyyo/sql-oracle": "^2.0.42",
+    "@leyyo/sql-postgres": "^2.0.44",
     "@leyyo/test": "^2.0.32",
     "@leyyo/webhook": "*",
     "@leyyo/webhook-testing": "*"

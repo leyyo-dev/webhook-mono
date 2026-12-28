@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-receiver-records",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "The durable store of webhook ids of @leyyo/webhook-receiver on the system records of @leyyo/record: a message runs once across every pod, on any record store",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -58,19 +58,19 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/record": "^0.1.27",
     "@leyyo/webhook-receiver": "^0.1.9"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/record": "^0.1.27",
     "@leyyo/record-mysql": "^0.1.15",
     "@leyyo/record-postgres": "^0.1.13",
-    "@leyyo/server": "^2.0.34",
-    "@leyyo/sql": "^2.0.58",
-    "@leyyo/sql-mysql": "^2.0.20",
-    "@leyyo/sql-postgres": "^2.0.23",
+    "@leyyo/server": "^2.0.170",
+    "@leyyo/sql": "^2.0.62",
+    "@leyyo/sql-mysql": "^2.0.38",
+    "@leyyo/sql-postgres": "^2.0.44",
     "@leyyo/test": "^2.0.32",
     "@leyyo/webhook-receiver": "*",
     "@leyyo/webhook-signature": "*"

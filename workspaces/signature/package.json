@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook-signature",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Signing and verifying webhooks by the Standard Webhooks spec, and the HMAC helpers of provider schemes",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -58,9 +58,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317"
+    "@leyyo/core": "^2.0.321"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317"
+    "@leyyo/core": "^2.0.321"
   }
 }

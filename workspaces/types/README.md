@@ -60,4 +60,4 @@ routes of `@leyyo/webhook-http` takes its shapes from here and never writes them
 
 Their texts are in `src/assets/i18n`, under `leyyo.webhook.<Literal>`; the FQNs of the types
 (`leyyo.webhook.WebhookEndpoint`, ...) come from `"leyyo": { "fqn": "leyyo.webhook" }` of the
-package.json, for `leyyo gen`.
+package.json, for `leyyo extract`.

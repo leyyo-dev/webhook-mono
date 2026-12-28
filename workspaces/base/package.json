@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/webhook",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "description": "Webhooks of the Leyyo platform: endpoints that users register, signed deliveries with retries, pauses and replays, in a store the application attaches",
   "keywords": [
     "leyyo",
@@ -47,7 +47,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -63,16 +63,16 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/http": "^2.0.52",
-    "@leyyo/protect": "^2.0.20",
+    "@leyyo/core": "^2.0.321",
+    "@leyyo/http": "^2.0.75",
+    "@leyyo/protect": "^2.0.35",
     "@leyyo/webhook-signature": "^0.1.2",
     "@leyyo/webhook-types": "^0.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/http": "^2.0.52",
-    "@leyyo/protect": "^2.0.20",
+    "@leyyo/core": "^2.0.321",
+    "@leyyo/http": "^2.0.75",
+    "@leyyo/protect": "^2.0.35",
     "@leyyo/webhook-signature": "*",
     "@leyyo/webhook-testing": "*",
     "@leyyo/webhook-types": "*"
