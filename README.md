@@ -18,6 +18,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Infrastructure for delivering webhooks and verifying incoming signatures._
+
 # @leyyo/webhook-mono
 
 Webhooks of the Leyyo platform: sending events to URLs that users register, and checking the signatures of received ones
